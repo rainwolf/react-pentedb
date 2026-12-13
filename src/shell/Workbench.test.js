@@ -304,6 +304,15 @@ describe('responsive layout', () => {
     expect(screen.queryByLabelText('Open search panel')).toBeNull();
   });
 
+  test('1400px Review tab renders the game-analysis panel', async () => {
+    window.innerWidth = 1400;
+    const store = makeStore();
+    renderWithMemoryRouter('/', store);
+    await waitFor(() => expect(store.getState().docs.tabs).toHaveLength(1));
+    fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
+    expect(await screen.findByTestId('ga-too-short')).toBeTruthy();
+  });
+
   test('900px renders the medium two-pane + drawer layout', async () => {
     window.innerWidth = 900;
     const store = makeStore();

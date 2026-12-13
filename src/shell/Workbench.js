@@ -59,6 +59,7 @@ const AnalysesList = React.lazy(() => import('../features/analysis/AnalysesList'
 const AnalysisPanel = React.lazy(() => import('../features/analysis/AnalysisPanel'));
 const AiPanel = React.lazy(() => import('../features/ai/AiPanel'));
 const ThreatsPanel = React.lazy(() => import('../features/threats/ThreatsPanel'));
+const GameAnalysisPanel = React.lazy(() => import('../features/gameAnalysis/GameAnalysisPanel'));
 
 // gameTitle, parsePositionParams, canonicalUrl, buildTreeFromMoves, gameTabId and
 // DEFAULT_GAME now live in the dependency-free ./gameTab leaf (imported above for this
@@ -458,12 +459,14 @@ export default function Workbench() {
         <Tab value="explorer" label="Explorer" />
         <Tab value="ai" label="AI" />
         <Tab value="threats" label="Threats" />
+        <Tab value="review" label="Review" />
       </Tabs>
       <Box sx={{ flex: 1, overflow: 'auto' }}>
         <Suspense fallback={<PanelSkeleton />}>
           {rightTab === 'explorer' && <ExplorerPanel />}
           {rightTab === 'ai' && <AiPanel />}
           {rightTab === 'threats' && <ThreatsPanel />}
+          {rightTab === 'review' && <GameAnalysisPanel />}
         </Suspense>
       </Box>
     </Box>
@@ -497,6 +500,7 @@ export default function Workbench() {
             <Tab value="analysis" label="Analysis" />
             <Tab value="saved" label="Saved" />
             <Tab value="ai" label="AI" />
+            <Tab value="review" label="Review" />
           </Tabs>
           <Box sx={{ maxHeight: 240, overflow: 'auto' }}>
             <Suspense fallback={<PanelSkeleton />}>
@@ -505,6 +509,7 @@ export default function Workbench() {
               {mobileTab === 'analysis' && <AnalysisPanel />}
               {mobileTab === 'saved' && <AnalysesList />}
               {mobileTab === 'ai' && <AiPanel />}
+              {mobileTab === 'review' && <GameAnalysisPanel />}
             </Suspense>
           </Box>
         </Box>
