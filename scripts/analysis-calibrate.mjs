@@ -83,6 +83,11 @@ function makeEval(M, game) {
 const main = async () => {
   const { file, level, refLevel } = parseArgs(process.argv.slice(2));
   const games = JSON.parse(readFileSync(file, 'utf8'));
+  for (const g of games) {
+    if (g.game !== 1 && g.game !== 2) {
+      throw new Error(`game ${g.gid ?? '?'}: unsupported game id ${g.game} (only Pente 1 and Speed Pente 2)`);
+    }
+  }
   const M = await loadEngine();
   const timing = { [level]: { n: 0, ms: 0 }, [refLevel]: { n: 0, ms: 0 } };
   const timed = (fn, lvl) => (moves) => {
@@ -101,7 +106,10 @@ const main = async () => {
 
   for (const g of games) {
     const line = g.moves;
-    const evalAt = (m, lvl) => timed(makeEval(M, g.game), lvl)(m);
+    // Same grouping as aiClient.getAiCapability (even Speed twin -> odd base id): the engine
+    // maps a literal 2 to Keryo, so Speed Pente must be searched as game 1.
+    const engineGame = g.game % 2 === 0 ? g.game - 1 : g.game;
+    const evalAt = (m, lvl) => timed(makeEval(M, engineGame), lvl)(m);
     const winner = g.winner === undefined ? (line.length - 1) % 2 + 1 : g.winner;
     const toPly = winner ? line.length - 1 : line.length;
     const evals = new Map();
