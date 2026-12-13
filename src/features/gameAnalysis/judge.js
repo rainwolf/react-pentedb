@@ -1,0 +1,53 @@
+export const THRESHOLDS = {forced: 11000, heurEdge: 5000};
+
+const WIN_SCORE = 30000;
+const RANK = {losing: 0, even: 1, winning: 2};
+
+export function bucket(score, t = THRESHOLDS) {
+  if (score === 0) return 'unknown';
+  if (score >= t.forced || score >= t.heurEdge) return 'winning';
+  if (score <= -t.forced || score <= -t.heurEdge) return 'losing';
+  return 'even';
+}
+
+function classify(played, bestScore, t) {
+  if (played <= -t.forced && bestScore > -t.forced) return 'allows-win';
+  if (bestScore >= t.forced && played < t.forced && played !== 0) return 'missed-win';
+  if (
+    played !== 0 && bestScore !== 0 &&
+    bestScore - played >= t.heurEdge &&
+    RANK[bucket(played, t)] < RANK[bucket(bestScore, t)]
+  ) return 'worse';
+  return null;
+}
+
+export function judgeGame({line, evals, bestEvals, winner, t = THRESHOLDS}) {
+  const flags = [];
+  for (let i = 3; i < line.length; i++) {
+    const ev = evals.get(i);
+    if (!ev || line[i] === ev.best) continue;
+    const mover = (i % 2) + 1;
+    const next = evals.get(i + 1);
+    let played;
+    if (next) played = -next.score;
+    else if (i === line.length - 1 && winner === mover) played = WIN_SCORE;
+    else continue;
+    const bestEval = bestEvals.get(i);
+    if (!bestEval) continue;
+    const bestScore = -bestEval.score;
+    const kind = classify(played, bestScore, t);
+    if (!kind) continue;
+    const opponent = mover === 1 ? 2 : 1;
+    flags.push({
+      ply: i,
+      mover,
+      played: line[i],
+      best: ev.best,
+      from: bucket(bestScore, t),
+      to: bucket(played, t),
+      kind,
+      forcedBy: kind === 'allows-win' ? opponent : kind === 'missed-win' ? mover : null,
+    });
+  }
+  return flags;
+}
