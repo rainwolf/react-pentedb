@@ -24,6 +24,12 @@ vi.mock('./analysisRunner', () => ({
   createAnalysisPool: vi.fn(),
   runGame: vi.fn(),
 }));
+vi.mock('./judge', async (orig) => {
+  const actual = await orig();
+  return { ...actual, judgeGame: vi.fn(actual.judgeGame) };
+});
+// eslint-disable-next-line import/first
+import { judgeGame } from './judge';
 // eslint-disable-next-line import/first
 import { createAnalysisPool, runGame } from './analysisRunner';
 // eslint-disable-next-line import/first
@@ -225,6 +231,25 @@ describe('GameAnalysisPanel', () => {
     await waitFor(() => expect(selectGameAnalysis(store.getState()).status).toBe('error'));
     expect(pool.dispose).toHaveBeenCalled();
     expect(screen.getByText('engine crashed')).toBeTruthy();
+  });
+
+  test('an exception while judging fails the run, disposes the pool, and leaves no unhandled rejection', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    judgeGame.mockImplementationOnce(() => {
+      throw new Error('judge blew up');
+    });
+    runGame.mockResolvedValue(RESULT);
+    const store = makeStore();
+    mount(store);
+    fireEvent.click(screen.getByTestId('ga-run'));
+    await waitFor(() => expect(selectGameAnalysis(store.getState()).status).toBe('error'));
+    expect(pool.dispose).toHaveBeenCalled();
+    expect(screen.getByText('judge blew up')).toBeTruthy();
+    expect(screen.getByTestId('ga-run')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 10));
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 
   test('late-result-ignored: a finished action from an old runId changes nothing', async () => {

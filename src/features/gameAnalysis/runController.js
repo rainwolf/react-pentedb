@@ -45,11 +45,18 @@ export function startRun(dispatch, { game, line, level, sig, tabId = null }) {
   }).then(
     ({ evals, bestEvals }) => {
       if (active !== run) return;
-      const flags = judgeGame({ line, evals, bestEvals, winner });
-      const explanations = {};
-      for (const f of flags) explanations[f.ply] = explainFlag({ game, line, flag: f });
-      stop();
-      dispatch(finished({ runId, flags, explanations }));
+      try {
+        const flags = judgeGame({ line, evals, bestEvals, winner });
+        const explanations = {};
+        for (const f of flags) explanations[f.ply] = explainFlag({ game, line, flag: f });
+        stop();
+        dispatch(finished({ runId, flags, explanations }));
+      } catch (err) {
+        // A throw while judging/explaining must not leave the run stuck in "running".
+        pool.dispose();
+        if (active === run) active = null;
+        dispatch(failed({ runId, msg: (err && err.message) || 'Analysis failed' }));
+      }
     },
     (err) => {
       // runGame leaves remaining searches running after a non-cancel rejection: always dispose.
