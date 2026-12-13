@@ -110,11 +110,9 @@ export default function GameAnalysisPanel() {
               Deeper analysis can take 10-20 minutes.
             </Typography>
           )}
-          {!done && (
-            <Button data-testid="ga-run" variant="contained" onClick={onRun}>
-              Analyze game
-            </Button>
-          )}
+          <Button data-testid="ga-run" variant="contained" onClick={onRun}>
+            {done && ga.resultLevel === ga.level ? 'Analyze again' : 'Analyze game'}
+          </Button>
         </>
       )}
       {mine && ga.status === 'error' && <Alert severity="error">{ga.error}</Alert>}

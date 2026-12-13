@@ -5,7 +5,7 @@ import { closeTab } from '../../model/docSlice';
 import { evaluateGame } from '../../game/winCheck';
 import { defaultWorkerFactory } from '../ai/aiClient';
 import { poolSize, createAnalysisPool, runGame } from './analysisRunner';
-import { judgeGame } from './judge';
+import { judgeGame, THRESHOLDS } from './judge';
 import { explainFlag } from './explain';
 import { started, progressed, finished, failed, cancelled } from './gameAnalysisSlice';
 
@@ -33,7 +33,7 @@ export function startRun(dispatch, { game, line, level, sig, tabId = null }) {
   const pool = createAnalysisPool(poolSize(), defaultWorkerFactory);
   const run = { runId, pool, dispatch, tabId };
   active = run;
-  dispatch(started({ runId, sig, total: Math.max(0, toPly - 2) }));
+  dispatch(started({ runId, sig, total: Math.max(0, toPly - 2), level }));
 
   runGame({
     pool,
@@ -46,7 +46,10 @@ export function startRun(dispatch, { game, line, level, sig, tabId = null }) {
     ({ evals, bestEvals }) => {
       if (active !== run) return;
       try {
-        const flags = judgeGame({ line, evals, bestEvals, winner });
+        // Heuristic 'worse' flags are calibrated for Pente / Speed Pente only; other variants
+        // get forced-win flags alone.
+        const t = game === 1 || game === 2 ? THRESHOLDS : { ...THRESHOLDS, heurEdge: Infinity };
+        const flags = judgeGame({ line, evals, bestEvals, winner, t });
         const explanations = {};
         for (const f of flags) explanations[f.ply] = explainFlag({ game, line, flag: f });
         stop();

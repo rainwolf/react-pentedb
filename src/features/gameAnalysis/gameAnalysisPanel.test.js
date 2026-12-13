@@ -157,6 +157,37 @@ describe('GameAnalysisPanel', () => {
     expect(store.getState().ui.threats[1].captures).toBe(false);
   });
 
+  test('after a finished run, Deeper still offers a button that starts a new run at level 6', async () => {
+    runGame.mockResolvedValueOnce(RESULT).mockReturnValue(new Promise(() => {}));
+    const store = makeStore();
+    mount(store);
+    fireEvent.click(screen.getByTestId('ga-run'));
+    await screen.findByTestId('ga-flag-4');
+    expect(screen.getByTestId('ga-run').textContent).toBe('Analyze again');
+    expect(selectGameAnalysis(store.getState()).resultLevel).toBe(4);
+    fireEvent.change(screen.getByTestId('ga-level'), { target: { value: '6' } });
+    expect(screen.getByTestId('ga-run').textContent).toBe('Analyze game');
+    fireEvent.click(screen.getByTestId('ga-run'));
+    expect(runGame.mock.calls[1][0]).toMatchObject({ level: 6 });
+  });
+
+  test('non-Pente variants get only forced flags (no heuristic worse flag)', async () => {
+    runGame.mockResolvedValue(RESULT); // a 'worse' flag in Pente
+    const s3 = makeStore(LINE, 3);
+    mount(s3);
+    fireEvent.click(screen.getByTestId('ga-run'));
+    expect((await screen.findByTestId('ga-empty')).textContent).toBe('No clear mistakes found.');
+    cleanup();
+    cancelRun(() => {});
+    runGame.mockResolvedValue({
+      evals: new Map([[4, { best: 200, score: 100 }], [5, { best: 185, score: 12000 }]]),
+      bestEvals: new Map([[4, { score: -100 }]]),
+    });
+    mount(makeStore(LINE, 3));
+    fireEvent.click(screen.getByTestId('ga-run'));
+    expect((await screen.findByTestId('ga-flag-4')).textContent).toContain('force a win');
+  });
+
   test('no flags shows the empty message', async () => {
     runGame.mockResolvedValue({ evals: new Map(), bestEvals: new Map() });
     mount(makeStore());

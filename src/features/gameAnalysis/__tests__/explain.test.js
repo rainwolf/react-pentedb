@@ -28,11 +28,20 @@ describe('explainFlag', () => {
     expect(r.lines).toEqual(['White can force a win from here.']);
   });
 
+  test('mover-side lines name the colour and add no threatKinds; opponent lines still do', () => {
+    const line = [...PREFIX, 100, 120];
+    const r = explainFlag({ game: 1, line, flag: flag({ ply: 7, mover: 2, played: 120, best: 46 }) });
+    expect(r.lines.some((l) => /^Misses Black's /.test(l))).toBe(true);
+    expect(r.lines.join(' ')).not.toMatch(/your/);
+    const o = explainFlag({ game: 1, line: [...PREFIX, 100], flag: flag() });
+    expect(o.threatKinds).toContain('trias');
+  });
+
   test('reports a missed own open four and caps at 2 lines', () => {
     const line = [...PREFIX, 100, 120];
     const r = explainFlag({ game: 1, line, flag: flag({ ply: 7, mover: 2, played: 120, best: 46 }) });
-    expect(r.lines[0]).toMatch(/^Misses your open four at /);
-    expect(r.threatKinds).toContain('fours');
+    expect(r.lines[0]).toMatch(/^Misses Black's open four at /);
+    expect(r.threatKinds).not.toContain('fours'); // mover-side lines contribute no drawn kinds
     expect(explainFlag({ game: 1, line: [...PREFIX, 100], flag: flag() }).lines.length).toBeLessThanOrEqual(2);
   });
 });

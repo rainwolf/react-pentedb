@@ -29,7 +29,7 @@ function describeThreat(t, n, opponent, mover) {
   const span = cell(t.cells[0]) + '-' + cell(t.cells[t.cells.length - 1]);
   return opponent
     ? "Leaves " + NAMES[3 - mover] + "'s " + WORD[t.type] + ' at ' + span
-    : 'Misses your ' + WORD[t.type] + ' at ' + span;
+    : 'Misses ' + NAMES[mover] + "'s " + WORD[t.type] + ' at ' + span;
 }
 
 export function explainFlag({ game, line, flag }) {
@@ -52,7 +52,8 @@ export function explainFlag({ game, line, flag }) {
   }
   const top = found.slice(0, 2);
   const lines = top.map((f) => f.text);
-  const threatKinds = [...new Set(top.map((f) => f.cat))];
+  // Only opponent-side threats are drawn; mover-side "misses" lines add no kinds.
+  const threatKinds = [...new Set(top.filter((f) => f.opponent).map((f) => f.cat))];
   if (!lines.length && flag.forcedBy) lines.push(NAMES[flag.forcedBy] + ' can force a win from here.');
   return { lines, threatKinds };
 }

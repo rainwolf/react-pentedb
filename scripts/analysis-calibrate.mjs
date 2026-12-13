@@ -1,12 +1,15 @@
 // Calibrate THRESHOLDS.heurEdge (judge.js) against a deeper reference search.
 //
 // usage: node scripts/analysis-calibrate.mjs <games.json> [--ref-level 6] [--level 4]
-//   games.json = [{gid, game, moves:number[], winner?:1|2|0}]  (winner defaults to the mover of
-//   the last move: these are finished games). Runs the analysisRunner pipeline (every prefix
+//   games.json = [{gid, game, moves:number[], winner:0|1|2}]  (winner is REQUIRED on every row;
+//   the script exits with an error rather than guess). Runs the analysisRunner pipeline (every prefix
 //   searched at --level, plus the position after each differing best move) with a loose
 //   heurEdge of 2000, then re-searches the two positions of every candidate flag at --ref-level.
-//   A flag is "confirmed" when refBest - refPlayed >= 2000 (fixed, independent of the heurEdge
-//   under test). Prints flags/game and precision for each heurEdge in CANDIDATES.
+//   A 'worse' flag is "confirmed" when, at the reference level, bucket(played) ranks below
+//   bucket(best) under FIXED thresholds {forced: 11000, heurEdge: 5000} (independent of the
+//   heurEdge under test). Forced kinds are confirmed per kind: 'allows-win' when the reference
+//   played score <= -11000, 'missed-win' when the reference best score >= 11000.
+//   Prints flags/game and precision for each heurEdge in CANDIDATES.
 //
 // WASM loading follows scripts/ai-smoke.mjs (emscripten glue extended via a prepended
 // `var Module`); searches use getAIMoveEval, as src/workers/aiWorker.js does. Sequential
@@ -15,10 +18,11 @@ import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { THRESHOLDS, judgeGame } from '../src/features/gameAnalysis/judge.js';
+import { THRESHOLDS, judgeGame, bucket } from '../src/features/gameAnalysis/judge.js';
 
 const CANDIDATES = [2000, 3000, 5000, 7000, 9000];
-const CONFIRM_GAP = 2000;
+const REF_T = { forced: 11000, heurEdge: 5000 }; // fixed reference thresholds
+const RANK = { losing: 0, even: 1, winning: 2 };
 const GATHER_EDGE = 2000;
 
 function parseArgs(argv) {
@@ -88,6 +92,12 @@ const main = async () => {
       throw new Error(`game ${g.gid ?? '?'}: unsupported game id ${g.game} (only Pente 1 and Speed Pente 2)`);
     }
   }
+  for (const g of games) {
+    if (![0, 1, 2].includes(g.winner)) {
+      console.error(`game ${g.gid ?? '?'}: missing or invalid "winner" (must be 0, 1 or 2); refusing to guess`);
+      process.exit(2);
+    }
+  }
   const M = await loadEngine();
   const timing = { [level]: { n: 0, ms: 0 }, [refLevel]: { n: 0, ms: 0 } };
   const timed = (fn, lvl) => (moves) => {
@@ -102,7 +112,10 @@ const main = async () => {
   // Per candidate heurEdge: flags per game and precision over the 'worse' flags;
   // forced flags (independent of heurEdge) are tallied once.
   const worse = Object.fromEntries(CANDIDATES.map((e) => [e, { flags: 0, confirmed: 0 }]));
-  const forced = { flags: 0, confirmed: 0 };
+  const forced = {
+    'allows-win': { flags: 0, confirmed: 0 },
+    'missed-win': { flags: 0, confirmed: 0 },
+  };
 
   for (const g of games) {
     const line = g.moves;
@@ -110,7 +123,7 @@ const main = async () => {
     // maps a literal 2 to Keryo, so Speed Pente must be searched as game 1.
     const engineGame = g.game % 2 === 0 ? g.game - 1 : g.game;
     const evalAt = (m, lvl) => timed(makeEval(M, engineGame), lvl)(m);
-    const winner = g.winner === undefined ? (line.length - 1) % 2 + 1 : g.winner;
+    const winner = g.winner;
     const toPly = winner ? line.length - 1 : line.length;
     const evals = new Map();
     const bestEvals = new Map();
@@ -122,14 +135,17 @@ const main = async () => {
       }
     }
     // Reference confirmation, cached per ply (a flag's two positions are fixed).
-    const refGap = new Map();
+    const refScores = new Map();
     const confirmed = (f) => {
-      if (!refGap.has(f.ply)) {
-        const bestRef = -evalAt(line.slice(0, f.ply).concat(f.best), refLevel).score;
-        const playedRef = -evalAt(line.slice(0, f.ply + 1), refLevel).score;
-        refGap.set(f.ply, bestRef - playedRef);
+      if (!refScores.has(f.ply)) {
+        const best = -evalAt(line.slice(0, f.ply).concat(f.best), refLevel).score;
+        const played = -evalAt(line.slice(0, f.ply + 1), refLevel).score;
+        refScores.set(f.ply, { best, played });
       }
-      return refGap.get(f.ply) >= CONFIRM_GAP;
+      const { best, played } = refScores.get(f.ply);
+      if (f.kind === 'allows-win') return played <= -REF_T.forced;
+      if (f.kind === 'missed-win') return best >= REF_T.forced;
+      return RANK[bucket(played, REF_T)] < RANK[bucket(best, REF_T)];
     };
     for (const edge of CANDIDATES) {
       const flags = judgeGame({ line, evals, bestEvals, winner, t: { ...THRESHOLDS, heurEdge: edge } });
@@ -138,8 +154,8 @@ const main = async () => {
           worse[edge].flags += 1;
           if (confirmed(f)) worse[edge].confirmed += 1;
         } else if (edge === CANDIDATES[0]) {
-          forced.flags += 1;
-          if (confirmed(f)) forced.confirmed += 1;
+          forced[f.kind].flags += 1;
+          if (confirmed(f)) forced[f.kind].confirmed += 1;
         }
       }
     }
@@ -155,7 +171,9 @@ const main = async () => {
       [String(edge).padEnd(8), (w.flags / games.length).toFixed(2).padEnd(10), String(w.flags).padEnd(12), String(w.confirmed).padEnd(10), pct(w.confirmed, w.flags)].join('  '),
     );
   }
-  console.log(`forced flags: ${forced.flags}, reference-confirmed ${forced.confirmed} (rate ${pct(forced.confirmed, forced.flags)})`);
+  for (const [kind, f] of Object.entries(forced)) {
+    console.log(`forced ${kind}: ${f.flags} flags, reference-confirmed ${f.confirmed} (rate ${pct(f.confirmed, f.flags)})`);
+  }
   for (const [lvl, t] of Object.entries(timing)) {
     console.log(`level ${lvl}: ${t.n} searches, ${t.n ? (t.ms / t.n).toFixed(0) : 0} ms/position`);
   }
