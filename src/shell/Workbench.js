@@ -223,15 +223,17 @@ export default function Workbench() {
         if (docs.activeTabId !== key) dispatch(activateTab(key));
         return;
       }
-      if (!gameQuery.data) return; // wait for the query to resolve, keep retrying
+      // RTK Query keeps the previous arg's data while fetching: only open for THIS gid's response.
+      const gd = gameQuery.data;
+      if (gameQuery.isFetching || !gd || !gd.header || Number(gd.header.gid) !== gidNum) return;
       loadedRouteKeyRef.current = key;
-      const { tree, path } = buildTreeFromMoves(gameQuery.data.moves || []);
+      const { tree, path } = buildTreeFromMoves(gd.moves || []);
       dispatch(
         openTab({
           id: key,
           kind: 'game',
-          title: gameTitle(gameQuery.data.header),
-          game: gameQuery.data.header ? gameQuery.data.header.game : DEFAULT_GAME,
+          title: gameTitle(gd.header),
+          game: gd.header.game,
           gid: gidNum,
           tree,
           cursorPath: path,
@@ -369,6 +371,11 @@ export default function Workbench() {
   const prevActiveIdRef = useRef(activeTab ? activeTab.id : null);
   useEffect(() => {
     if (!activeTab || !activePos) return;
+    // A routed /g/:gid whose tab is still loading (response pending): the URL is the user's
+    // navigation target, so don't bounce it back to the previously active tab's URL.
+    const pendingGameRoute =
+      gid !== undefined && gidValid && loadedRouteKeyRef.current !== gameTabId(gidNum) && !docs.tabs.some((t) => t.id === gameTabId(gidNum));
+    if (pendingGameRoute) return;
     const url = canonicalUrl(activeTab, activePos);
     if (url === location.pathname) {
       prevActiveIdRef.current = activeTab.id;
@@ -379,7 +386,7 @@ export default function Workbench() {
     navigate(url, { replace: !isTabSwitch });
     prevActiveIdRef.current = activeTab.id;
     lastSyncedUrlRef.current = url;
-  }, [activeTab, activePos, location.pathname, navigate]);
+  }, [activeTab, activePos, location.pathname, navigate, gid, gidValid, gidNum, docs.tabs]);
 
   const handleActivate = (id) => dispatch(activateTab(id));
   const handleClose = (id) => dispatch(closeTab(id));

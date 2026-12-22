@@ -8,11 +8,11 @@
 // Board is stubbed out — its own rendering is covered elsewhere (board/__tests__ +
 // the Playwright smoke test); these tests are about routing/tabs/URL sync, and a real
 // <Board> would only add unrelated surface area to fail on.
-import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
-import { MemoryRouter, BrowserRouter } from 'react-router-dom';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { MemoryRouter, BrowserRouter, useNavigate } from 'react-router-dom';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import docsReducer, { openTab } from '../model/docSlice';
@@ -379,5 +379,84 @@ describe('/p/:game (empty board of a variant)', () => {
     renderWithMemoryRouter('/p/19', store);
     await new Promise((r) => setTimeout(r, 50));
     expect(store.getState().docs.tabs).toHaveLength(1);
+  });
+});
+
+describe('/g/:gid loader across navigation (RTK keeps the previous arg data while fetching)', () => {
+  // fetchBaseQuery builds new Request('/api/db/...'); undici's Request throws on a relative
+  // URL under jsdom, so resolve it against localhost for this block only (same shim as api.test.js).
+  let RealRequest;
+  beforeAll(() => {
+    RealRequest = globalThis.Request;
+    globalThis.Request = class extends RealRequest {
+      constructor(input, init) {
+        if (typeof input === 'string' && input.startsWith('/')) input = 'http://localhost' + input;
+        super(input, init);
+      }
+    };
+  });
+  afterAll(() => {
+    globalThis.Request = RealRequest;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const jsonResponse = (body, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  test('/g/1 -> /g/2 (router navigation) opens g:2 with game 2 moves, not game 1 leftovers', async () => {
+    // Real RTK Query hook (the file-level mock is swapped for this test only) so the
+    // previous-arg data retention is the real behaviour under test.
+    const actualApi = await vi.importActual('../app/api');
+    useGameQuery.mockImplementation((...args) => actualApi.useGameQuery(...args));
+
+    const game1 = { header: { gid: 1, game: 1, player1: { name: 'Alice' }, player2: { name: 'Bob' } }, moves: [180, 181] };
+    const game2 = { header: { gid: 2, game: 1, player1: { name: 'Carol' }, player2: { name: 'Dan' } }, moves: [180, 200, 220] };
+    let resolveGame2;
+    const fetchMock = vi.fn((req) => {
+      const path = new URL(req.url).pathname;
+      if (path === '/api/db/games/1') return Promise.resolve(jsonResponse(game1));
+      if (path === '/api/db/games/2') return new Promise((resolve) => { resolveGame2 = () => resolve(jsonResponse(game2)); });
+      return Promise.resolve(jsonResponse({ error: { message: 'unexpected' } }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    let navigateTo;
+    function NavProbe() {
+      navigateTo = useNavigate();
+      return null;
+    }
+    const store = configureStore({
+      reducer: { docs: docsReducer, [actualApi.api.reducerPath]: actualApi.api.reducer },
+      middleware: (gDM) => gDM().concat(actualApi.api.middleware),
+    });
+    render(
+      <Provider store={store}>
+        <ThemeModeProvider>
+          <ThemeProvider theme={theme}>
+            <MemoryRouter initialEntries={['/g/1']}>
+              <NavProbe />
+              <AppRoutes />
+            </MemoryRouter>
+          </ThemeProvider>
+        </ThemeModeProvider>
+      </Provider>
+    );
+
+    await waitFor(() => expect(store.getState().docs.tabs.map((t) => t.id)).toContain('g:1'));
+    act(() => navigateTo('/g/2'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([req]) => new URL(req.url).pathname === '/api/db/games/2')).toBe(true));
+
+    // Game 2 still in flight: RTK is serving game 1's data for the new arg. The loader must
+    // not open g:2 from it.
+    expect(store.getState().docs.tabs.find((t) => t.id === 'g:2')).toBeUndefined();
+
+    await act(async () => {
+      resolveGame2();
+    });
+    await waitFor(() => expect(store.getState().docs.tabs.find((t) => t.id === 'g:2')).toBeDefined());
+    const tab2 = store.getState().docs.tabs.find((t) => t.id === 'g:2');
+    expect(tab2.gid).toBe(2);
+    expect(mainline(tab2.tree)).toEqual([180, 200, 220]);
   });
 });
