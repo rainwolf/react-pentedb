@@ -182,7 +182,7 @@ describe('GameAnalysisPanel', () => {
     const s3 = makeStore(LINE, 3);
     mount(s3);
     fireEvent.click(screen.getByTestId('ga-run'));
-    expect((await screen.findByTestId('ga-empty')).textContent).toBe('No clear mistakes found.');
+    expect((await screen.findByTestId('ga-empty')).textContent).toBe('No missed or allowed forced wins found.');
     cleanup();
     cancelRun(() => {});
     runGame.mockResolvedValue({
@@ -198,7 +198,7 @@ describe('GameAnalysisPanel', () => {
     runGame.mockResolvedValue({ evals: new Map(), bestEvals: new Map() });
     mount(makeStore());
     fireEvent.click(screen.getByTestId('ga-run'));
-    expect((await screen.findByTestId('ga-empty')).textContent).toBe('No clear mistakes found.');
+    expect((await screen.findByTestId('ga-empty')).textContent).toBe('No missed or allowed forced wins found.');
   });
 
   test('a winning final move is not sent to the engine (toPly = length - 1)', () => {

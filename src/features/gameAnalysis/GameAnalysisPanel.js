@@ -119,7 +119,7 @@ export default function GameAnalysisPanel() {
       {mine && ga.status === 'cancelled' && <Typography variant="body2">Analysis cancelled.</Typography>}
       {done && ga.flags.length === 0 && (
         <Typography data-testid="ga-empty" variant="body2">
-          No clear mistakes found.
+          No missed or allowed forced wins found.
         </Typography>
       )}
       {done && ga.flags.length > 0 && (
