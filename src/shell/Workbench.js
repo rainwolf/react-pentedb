@@ -73,6 +73,10 @@ export {
   gameTabId,
 } from './gameTab';
 
+// Tool tab bars: labels size to their text (MUI's 90px minWidth cuts a 4th tab off the 320px
+// panel) and still stretch to fill; if they ever stop fitting, the bar scrolls instead of clipping.
+const fitTabsSx = { '& .MuiTab-root': { minWidth: 0, px: 1, flexGrow: 1 } };
+
 export default function Workbench() {
   const { gid, wgid, game: gameParam, moves: movesParam, aid } = useParams();
   const dispatch = useDispatch();
@@ -455,7 +459,7 @@ export default function Workbench() {
 
   const rightPanel = (
     <Box sx={{ width: 320, flexShrink: 0, borderLeft: 1, borderColor: 'divider', display: 'flex', flexDirection: 'column' }}>
-      <Tabs value={rightTab} onChange={(e, v) => setRightTab(v)} variant="fullWidth">
+      <Tabs value={rightTab} onChange={(e, v) => setRightTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={fitTabsSx}>
         <Tab value="explorer" label="Explorer" />
         <Tab value="ai" label="AI" />
         <Tab value="threats" label="Threats" />
@@ -494,7 +498,7 @@ export default function Workbench() {
       </Box>
       {bp === 'narrow' && (
         <Box sx={{ borderTop: 1, borderColor: 'divider', flexShrink: 0 }}>
-          <Tabs value={mobileTab} onChange={(e, v) => setMobileTab(v)} variant="fullWidth">
+          <Tabs value={mobileTab} onChange={(e, v) => setMobileTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={fitTabsSx}>
             <Tab value="explorer" label="Explorer" />
             <Tab value="games" label="Games" />
             <Tab value="analysis" label="Analysis" />

@@ -313,6 +313,24 @@ describe('responsive layout', () => {
     expect(await screen.findByTestId('ga-too-short')).toBeTruthy();
   });
 
+  // jsdom has no layout, so clipping itself is unmeasurable: pin the config that prevents it
+  // (MUI's fullWidth keeps each Tab's 90px minWidth, which cuts a 4th tab off a 320px panel).
+  test.each([
+    [1400, 'Review'],
+    [390, 'Saved'],
+  ])('%ipx: the tool tab bar scrolls instead of clipping tabs', async (width, tabName) => {
+    window.innerWidth = width;
+    const store = makeStore();
+    renderWithMemoryRouter('/', store);
+    await waitFor(() => expect(store.getState().docs.tabs).toHaveLength(1));
+    const tab = screen.getByRole('tab', { name: tabName });
+    const root = tab.closest('.MuiTabs-root');
+    expect(root.querySelector('.MuiTabs-scroller').classList.contains('MuiTabs-scrollableX')).toBe(true);
+    for (const t of root.querySelectorAll('[role="tab"]')) {
+      expect(getComputedStyle(t).minWidth).toMatch(/^0(px)?$/);
+    }
+  });
+
   test('900px renders the medium two-pane + drawer layout', async () => {
     window.innerWidth = 900;
     const store = makeStore();
