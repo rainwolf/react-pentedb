@@ -26,7 +26,13 @@ vi.mock('./analysisRunner', () => ({
 }));
 vi.mock('./judge', async (orig) => {
   const actual = await orig();
-  return { ...actual, judgeGame: vi.fn(actual.judgeGame) };
+  // The shipped heurEdge is Infinity (no heuristic flags). Use a finite one here so the 'worse'
+  // flag rendering and runController's Pente-only gate stay exercised.
+  return {
+    ...actual,
+    THRESHOLDS: { forced: 11000, heurEdge: 5000 },
+    judgeGame: vi.fn(actual.judgeGame),
+  };
 });
 // eslint-disable-next-line import/first
 import { judgeGame } from './judge';

@@ -1,4 +1,7 @@
-export const THRESHOLDS = {forced: 11000, heurEdge: 5000};
+// Heuristic 'worse' flags are off: calibration (2026-12-22, 78 local-DB games, ref level 6/8)
+// found no heurEdge with precision >= 0.9 (best 0.50). Re-run scripts/analysis-calibrate.mjs
+// before lowering it.
+export const THRESHOLDS = {forced: 11000, heurEdge: Infinity};
 
 const WIN_SCORE = 30000;
 const RANK = {losing: 0, even: 1, winning: 2};

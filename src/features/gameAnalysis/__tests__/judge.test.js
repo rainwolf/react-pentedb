@@ -17,11 +17,11 @@ describe('bucket', () => {
     expect(bucket(score, t)).toBe(expected);
   });
 
-  it('uses THRESHOLDS when t is omitted', () => {
-    expect(bucket(THRESHOLDS.heurEdge)).toBe('winning');
-    expect(bucket(THRESHOLDS.heurEdge - 1)).toBe('even');
-    expect(bucket(-THRESHOLDS.heurEdge)).toBe('losing');
+  it('uses THRESHOLDS when t is omitted: only forced scores leave even', () => {
+    expect(bucket(10000)).toBe('even');
+    expect(bucket(-10000)).toBe('even');
     expect(bucket(THRESHOLDS.forced)).toBe('winning');
+    expect(bucket(-THRESHOLDS.forced)).toBe('losing');
   });
 });
 
@@ -101,11 +101,9 @@ describe('judgeGame', () => {
     expect(flags.filter(f => f.ply < 3)).toEqual([]);
   });
 
-  it('uses THRESHOLDS default when t is omitted', () => {
-    const edge = THRESHOLDS.heurEdge;
-    const args = mk([[4, {best: 99, score: 0}], [5, {best: 1, score: edge + 1000}]], [[4, {score: -(edge / 2)}]]);
+  it('uses THRESHOLDS default when t is omitted: a heuristic-only drop is not flagged', () => {
+    const args = mk([[4, {best: 99, score: 0}], [5, {best: 1, score: 10000}]], [[4, {score: -5000}]]);
     delete args.t;
-    const flags = judgeGame(args);
-    expect(flags.map(f => f.kind)).toEqual(['worse']);
+    expect(judgeGame(args)).toEqual([]);
   });
 });
