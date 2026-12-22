@@ -49,6 +49,24 @@ function engineMove(game, moves, level, book) {
   return mv;
 }
 
+// getAIMoveEval: returns the move and writes the search score to a 4-byte out-pointer.
+function engineEval(game, moves, level, book) {
+  const ta = new Int32Array(moves);
+  const ptr = M._malloc(ta.length * ta.BYTES_PER_ELEMENT);
+  const sp = M._malloc(4);
+  M.HEAPU8.set(new Uint8Array(ta.buffer), ptr);
+  const move = M.ccall(
+    'getAIMoveEval',
+    'number',
+    ['number', 'number', 'number', 'number', 'number', 'number'],
+    [game, level, book, ptr, ta.length, sp],
+  );
+  const score = new Int32Array(M.HEAPU8.buffer, sp, 1)[0];
+  M._free(ptr);
+  M._free(sp);
+  return { move, score };
+}
+
 const BASE_VARIANTS = [
   [1, 'Pente'],
   [3, 'Keryo-Pente'],
@@ -80,5 +98,19 @@ for (const [game, name] of BASE_VARIANTS) {
   if (!ok) fail += 1;
 }
 
-console.log(`\n${BASE_VARIANTS.length - fail} passed, ${fail} failed`);
+// Eval fixtures (Pente, level 4, book off): a winning-in-one position scores 30000; a lost one is <= -11000.
+const evalCases = [
+  ['eval win  (score 30000, move 175|180)', [176, 40, 177, 59, 178, 78, 179, 97],
+    (r) => r.score === 30000 && (r.move === 175 || r.move === 180)],
+  ['eval loss (score <= -11000)', [176, 40, 177, 59, 178, 78, 179],
+    (r) => r.score <= -11000],
+];
+for (const [name, moves, check] of evalCases) {
+  const r = engineEval(1, moves, 4, 0);
+  const ok = check(r);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} - ${name}  :: move=${r.move} score=${r.score}`);
+  if (!ok) fail += 1;
+}
+
+console.log(`\n${BASE_VARIANTS.length + evalCases.length - fail} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

@@ -81,7 +81,7 @@ export function createAiClient(workerFactory) {
       rejectAll(crash);
       return;
     }
-    if (data.type !== 'result') return;
+    if (data.type !== 'result' && data.type !== 'evalResult') return;
 
     // Connect6 packs the AI's two stones as m1*362 + m2, where m2 === 361 is the
     // single-stone sentinel (opening / mid-pair). Every other variant returns a plain
@@ -89,9 +89,11 @@ export function createAiClient(workerFactory) {
     if (isConnect6(entry.game)) {
       const m1 = Math.floor(data.move / 362);
       const m2 = data.move % 362;
-      entry.resolve({ moves: m2 === 361 ? [m1] : [m1, m2] });
+      const moves = m2 === 361 ? [m1] : [m1, m2];
+      entry.resolve(data.type === 'evalResult' ? { moves, score: data.score } : { moves });
     } else {
-      entry.resolve({ moves: [data.move] });
+      const moves = [data.move];
+      entry.resolve(data.type === 'evalResult' ? { moves, score: data.score } : { moves });
     }
   }
 
@@ -130,6 +132,26 @@ export function createAiClient(workerFactory) {
   }
 
   /**
+   * Ask the engine for its best move AND search score (opening book off). Same decode,
+   * cancel and crash semantics as requestMove.
+   * @param {{game:number, level:number, moves:number[]}} req
+   * @returns {Promise<{moves: number[], score: number}>}
+   */
+  function requestEval({ game, level, moves }) {
+    const w = ensureWorker();
+    const id = (seq += 1);
+    const engineGame = getAiCapability(game).engineGame;
+    return new Promise((resolve, reject) => {
+      // entry.game stays the RAW id for the Connect6 decode; engineGame (odd base) is
+      // what the engine is sent.
+      pending.set(id, { resolve, reject, game });
+      w.postMessage({
+        type: 'eval', id, game: engineGame, level, openingBook: 0, moves, aiBase: AI_ASSET_BASE,
+      });
+    });
+  }
+
+  /**
    * Abort the current search. The engine call isn't interruptible, so we terminate the
    * worker outright, reject anything in flight, and respawn a fresh worker so the next
    * request starts cleanly. Rejections carry `err.cancelled === true` so callers can
@@ -143,16 +165,27 @@ export function createAiClient(workerFactory) {
     ensureWorker(); // respawn eagerly
   }
 
-  return { getAiCapability, requestMove, cancel };
+  // Terminate for good: reject pending with err.cancelled and do NOT respawn (unlike
+  // cancel()). A later request would lazily spawn a fresh worker.
+  function dispose() {
+    disposeWorker();
+    const err = new Error('AI client disposed');
+    err.cancelled = true;
+    rejectAll(err);
+  }
+
+  return { getAiCapability, requestMove, requestEval, cancel, dispose };
 }
 
 // Default singleton: a real Web Worker. The `new URL(..., import.meta.url)` form lets
 // rsbuild/rspack bundle the worker as its own chunk. The factory runs lazily (first
 // requestMove/cancel), so importing this module never constructs a Worker — keeping it
 // safe under vitest+jsdom.
-const defaultClient = createAiClient(
-  () => new Worker(new URL('../../workers/aiWorker.js', import.meta.url)),
-);
+export function defaultWorkerFactory() {
+  return new Worker(new URL('../../workers/aiWorker.js', import.meta.url));
+}
+const defaultClient = createAiClient(defaultWorkerFactory);
 
 export const requestMove = defaultClient.requestMove;
+export const requestEval = defaultClient.requestEval;
 export const cancel = defaultClient.cancel;

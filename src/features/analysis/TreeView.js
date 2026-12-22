@@ -62,22 +62,24 @@ export default function TreeView() {
   const [menu, setMenu] = useState(null); // { anchorEl, path }
   const [confirm, setConfirm] = useState(null); // { path }
   const longPressRef = useRef(null);
-  const cursorRef = useRef(null); // the <g> of the current cursor node, for scroll-into-view
+  const cursorRef = useRef(null); // the <g> of the current cursor node, kept in view
+  const scrollerRef = useRef(null); // the tree's own overflow box
 
   const tabId = activeTab ? activeTab.id : null;
   const cursorKey = activeTab ? pathKey(activeTab.cursorPath) : '';
 
-  // Keep the current node visible when the cursor moves (nice-to-have). Guarded for jsdom, which
-  // doesn't implement scrollIntoView.
+  // Keep the current node visible when the cursor moves. Scrolls ONLY the tree's own box:
+  // scrollIntoView would also scroll the centre column and push its document tabs off screen.
   useEffect(() => {
     const el = cursorRef.current;
-    if (el && typeof el.scrollIntoView === 'function') {
-      try {
-        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      } catch {
-        /* not implemented in the test environment */
-      }
-    }
+    const box = scrollerRef.current;
+    if (!el || !box) return;
+    const c = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.left < c.left) box.scrollLeft += r.left - c.left;
+    else if (r.right > c.right) box.scrollLeft += r.right - c.right;
+    if (r.top < c.top) box.scrollTop += r.top - c.top;
+    else if (r.bottom > c.bottom) box.scrollTop += r.bottom - c.bottom;
   }, [tabId, cursorKey]);
 
   // Unmount cleanup (fb14 nit): a pending long-press timer must not fire setMenu after this
@@ -156,7 +158,7 @@ export default function TreeView() {
   };
 
   return (
-    <Box data-testid="tree-view" sx={{ px: 1, py: 0.5, overflow: 'auto', maxHeight: 220 }}>
+    <Box ref={scrollerRef} data-testid="tree-view" sx={{ px: 1, py: 0.5, overflow: 'auto', maxHeight: 220 }}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
         <Tooltip title="Delete branch">
           <span>

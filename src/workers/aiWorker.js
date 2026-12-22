@@ -7,7 +7,9 @@
 //
 // Message protocol (driven by src/features/ai/aiClient.js):
 //   in : { type:'move', id, game, level, openingBook, moves:number[], aiBase }
-//   out: { type:'result', id, move }   // raw engine return; client decodes Connect6
+//        { type:'eval', id, game, level, openingBook, moves:number[], aiBase }
+//   out: { type:'evalResult', id, move, score }   // move as 'result'; score = search score
+//        { type:'result', id, move }   // raw engine return; client decodes Connect6
 //        { type:'error',  id, message }
 
 // Cached once per worker: the engine loads on the first request and is reused. It is
@@ -59,11 +61,39 @@ function callEngine(M, { game, level, openingBook, moves }) {
   return move;
 }
 
+// As callEngine, but via getAIMoveEval: also reads the search score the engine writes to
+// a 4-byte out-pointer (only HEAPU8 is exported, so view its buffer as an Int32Array).
+function callEval(M, { game, level, openingBook, moves }) {
+  const typedArray = new Int32Array(moves);
+  const numBytes = typedArray.length * typedArray.BYTES_PER_ELEMENT;
+  const ptr = M._malloc(numBytes);
+  const scorePtr = M._malloc(4);
+  try {
+    new Uint8Array(M.HEAPU8.buffer, ptr, numBytes).set(new Uint8Array(typedArray.buffer));
+    const move = M.ccall(
+      'getAIMoveEval',
+      'number',
+      ['number', 'number', 'number', 'number', 'number', 'number'],
+      [game, level, openingBook, ptr, typedArray.length, scorePtr],
+    );
+    const score = new Int32Array(M.HEAPU8.buffer, scorePtr, 1)[0];
+    return { move, score };
+  } finally {
+    M._free(ptr);
+    M._free(scorePtr);
+  }
+}
+
 self.onmessage = async (event) => {
   const msg = event && event.data;
-  if (!msg || msg.type !== 'move') return;
+  if (!msg || (msg.type !== 'move' && msg.type !== 'eval')) return;
   try {
     const M = await loadEngine(msg.aiBase);
+    if (msg.type === 'eval') {
+      const { move, score } = callEval(M, msg);
+      self.postMessage({ type: 'evalResult', id: msg.id, move, score });
+      return;
+    }
     const move = callEngine(M, msg);
     self.postMessage({ type: 'result', id: msg.id, move });
   } catch (err) {

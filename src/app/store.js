@@ -8,6 +8,8 @@ import docsReducer, { selectActivePosition } from '../model/docSlice';
 import { toWire } from '../model/gameTree';
 import uiReducer from './uiSlice';
 import aiReducer from '../features/ai/aiSlice';
+import gameAnalysisReducer from '../features/gameAnalysis/gameAnalysisSlice';
+import { analysisCloseGuard } from '../features/gameAnalysis/runController';
 import { api } from './api';
 import { subscriptionGuard } from './subscriptionGuard';
 import { venueGuard } from './venueGuard';
@@ -22,9 +24,10 @@ export const store = configureStore({
     docs: docsReducer,
     ui: uiReducer,
     ai: aiReducer,
+    gameAnalysis: gameAnalysisReducer,
     [api.reducerPath]: api.reducer,
   },
-  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware, subscriptionGuard, venueGuard),
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware, subscriptionGuard, venueGuard, analysisCloseGuard),
 });
 
 setupListeners(store.dispatch);

@@ -4,7 +4,8 @@
 //     copied Board only fires onMove for legal empty cells. A legal click dispatches applyMove
 //     (Task 3 append-vs-variation); an occupied cell no-ops with a brief shake (defensive — the
 //     Board already gates occupied cells, but the guard makes the intent explicit and testable).
-//   - Navigate: mouse wheel over the board steps prev/next (desktop parity, spec §9).
+//   - Navigate: Alt/Shift + mouse wheel over the board steps prev/next (desktop parity, spec §9);
+//     a plain wheel scrolls the column.
 //   - Rotate: a control cycles the 8 board symmetries as a PURE VIEW transform — the displayed
 //     board is built from symmetry-mapped moves and a click is inverse-mapped back to the stored
 //     (canonical) orientation, so the move tree is never rotated.
@@ -60,6 +61,7 @@ export default function BoardPane({ pointerCoarse } = {}) {
   const [pending, setPending] = useState(null); // canonical cell of a tap-confirm ghost, or null
   const [shaking, setShaking] = useState(false);
   const shakeTimer = useRef(null);
+  const paneRef = useRef(null);
 
   const coarse = detectCoarse(pointerCoarse);
   const gridSize = activePos ? gridSizeForGame(activePos.game) : 19;
@@ -119,15 +121,22 @@ export default function BoardPane({ pointerCoarse } = {}) {
     [activePos, aiThinking, rotation, gridSize, coarse, boardGame, dispatch, triggerShake]
   );
 
-  const handleWheel = useCallback(
-    (e) => {
+  // A plain wheel scrolls the column as usual; Alt or Shift + wheel steps moves (not Ctrl/Meta,
+  // which is browser zoom). Attached natively because React's root wheel listener is passive, so
+  // preventDefault from onWheel would be ignored.
+  useEffect(() => {
+    const el = paneRef.current;
+    const onWheel = (e) => {
+      if (!(e.altKey || e.shiftKey) || e.ctrlKey || e.metaKey) return;
       if (!activePos || aiThinking) return; // no stepping while the engine searches
-      if (typeof e.preventDefault === 'function') e.preventDefault();
-      if (e.deltaY > 0) dispatch(navNext());
-      else if (e.deltaY < 0) dispatch(navPrev());
-    },
-    [activePos, aiThinking, dispatch]
-  );
+      e.preventDefault();
+      const delta = e.deltaY || e.deltaX; // Shift + wheel arrives as deltaX on macOS
+      if (delta > 0) dispatch(navNext());
+      else if (delta < 0) dispatch(navPrev());
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [activePos, aiThinking, dispatch]);
 
   const confirmPending = () => {
     if (pending != null) {
@@ -181,7 +190,7 @@ export default function BoardPane({ pointerCoarse } = {}) {
         data-testid="board-pane"
         data-shake={shaking ? 'true' : 'false'}
         className={shaking ? 'board-shake' : undefined}
-        onWheel={handleWheel}
+        ref={paneRef}
         sx={{ position: 'relative', width: '100%', maxWidth: 640, aspectRatio: '1 / 1', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
       >
         {boardGame && activePos ? (

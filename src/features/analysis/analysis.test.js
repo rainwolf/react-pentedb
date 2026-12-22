@@ -18,6 +18,7 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import docsReducer, {
   openTab,
+  navTo,
   toggleTag,
   promoteVariation,
   deleteBranch,
@@ -465,5 +466,45 @@ describe('TreeView — protected opening stone', () => {
     cleanup();
     renderWith(makeStore(tree, [0], 27), <TreeView />);
     expect(screen.getByRole('button', { name: 'Delete branch' }).disabled).toBe(false);
+  });
+});
+
+describe('TreeView — keeping the cursor node visible', () => {
+  // scrollIntoView scrolls EVERY scrollable ancestor, which pushed the centre column's document
+  // tabs off screen on open. Only the tree's own scroll box may move.
+  test('scrolls only the tree box, never an ancestor', () => {
+    const original = Element.prototype.scrollIntoView;
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+    try {
+      const store = makeStore(fixture(), [], 27); // no forced opener to redirect the cursor
+      renderWith(
+        store,
+        <div data-testid="column" style={{ overflow: 'auto' }}>
+          <TreeView />
+        </div>
+      );
+      const box = screen.getByTestId('tree-view');
+      const node = screen.getByTestId('tree-node-0');
+      const rect = (left, top, w, h) => () => ({ left, top, right: left + w, bottom: top + h, width: w, height: h });
+      // jsdom discards scrollLeft/scrollTop writes, so make them plain writable values.
+      for (const el of [box, screen.getByTestId('column')]) {
+        Object.defineProperty(el, 'scrollLeft', { value: 0, writable: true });
+        Object.defineProperty(el, 'scrollTop', { value: 0, writable: true });
+      }
+      box.getBoundingClientRect = rect(0, 0, 200, 100);
+      node.getBoundingClientRect = rect(210, 130, 40, 20); // 50px past the right and bottom edges
+
+      act(() => {
+        store.dispatch(navTo([0]));
+      });
+
+      expect(box.scrollLeft).toBe(50);
+      expect(box.scrollTop).toBe(50);
+      expect(screen.getByTestId('column').scrollTop).toBe(0);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 });

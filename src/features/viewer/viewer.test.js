@@ -1,6 +1,6 @@
 // Viewer tests (P2 Task 6, brief Step 1):
 //   - keyboard nav sequence (Home/→/End/←/↑/↓) on a 5-move line lands where expected
-//   - mouse wheel over the board steps prev/next
+//   - Alt/Shift + wheel over the board steps prev/next; a plain wheel does not
 //   - clicking a legal empty cell dispatches applyMove; an illegal (occupied) cell is a
 //     no-op with a shake indicator, leaving the tree unchanged
 //   - MoveStrip renders a `+n` variation badge for a branched node and navigates on click
@@ -232,15 +232,31 @@ describe('BoardPane — interaction', () => {
     expect(screen.getByTestId('board-pane').getAttribute('data-shake')).toBe('true');
   });
 
-  test('mouse wheel over the board steps next then prev', () => {
+  test('a plain wheel over the board is left alone so the column can scroll', () => {
+    const store = makeStore([180, 200, 220], [], 27);
+    renderWith(store, <BoardPane />);
+    const notPrevented = fireEvent.wheel(screen.getByTestId('board-pane'), { deltaY: 120 });
+    expect(notPrevented).toBe(true);
+    expect(selectActivePosition(store.getState()).moves).toEqual([]);
+  });
+
+  test('Shift + wheel steps moves when the browser reports it as deltaX', () => {
+    const store = makeStore([180, 200, 220], [], 27);
+    renderWith(store, <BoardPane />);
+    const notPrevented = fireEvent.wheel(screen.getByTestId('board-pane'), { deltaX: 120, shiftKey: true });
+    expect(notPrevented).toBe(false);
+    expect(selectActivePosition(store.getState()).moves).toEqual([180]);
+  });
+
+  test('Alt + mouse wheel over the board steps next then prev', () => {
     const store = makeStore([180, 200, 220], [], 27);
     renderWith(store, <BoardPane />);
     const pane = screen.getByTestId('board-pane');
 
-    fireEvent.wheel(pane, { deltaY: 120 });
+    fireEvent.wheel(pane, { deltaY: 120, altKey: true });
     expect(selectActivePosition(store.getState()).moves).toEqual([180]);
 
-    fireEvent.wheel(pane, { deltaY: -120 });
+    fireEvent.wheel(pane, { deltaY: -120, altKey: true });
     expect(selectActivePosition(store.getState()).moves).toEqual([]);
   });
 

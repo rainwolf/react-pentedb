@@ -206,3 +206,51 @@ describe('crash recovery', () => {
     await expect(p2).rejects.toMatchObject({ workerCrashed: true });
   });
 });
+
+describe('requestEval', () => {
+  it('posts an eval message with the engine base game and the book off', () => {
+    const client = createAiClient(factory);
+    client.requestEval({ game: 2, level: 4, moves: [180, 181, 162] }).catch(() => {});
+    const [w] = FakeWorker.instances;
+    expect(w.posted[0]).toMatchObject({
+      type: 'eval',
+      game: 1,
+      openingBook: 0,
+      level: 4,
+      moves: [180, 181, 162],
+    });
+  });
+
+  it('resolves { moves, score } from an evalResult reply', async () => {
+    const client = createAiClient(factory);
+    const p = client.requestEval({ game: 1, level: 4, moves: [180] });
+    const [w] = FakeWorker.instances;
+    w._reply({ type: 'evalResult', id: w.posted[0].id, move: 200, score: -350 });
+    await expect(p).resolves.toEqual({ moves: [200], score: -350 });
+  });
+
+  it('decodes a packed Connect6 move', async () => {
+    const client = createAiClient(factory);
+    const p = client.requestEval({ game: 13, level: 4, moves: [180] });
+    const [w] = FakeWorker.instances;
+    w._reply({ type: 'evalResult', id: w.posted[0].id, move: 5 * 362 + 7, score: 12 });
+    await expect(p).resolves.toEqual({ moves: [5, 7], score: 12 });
+  });
+
+  it('cancel() rejects a pending requestEval with err.cancelled', async () => {
+    const client = createAiClient(factory);
+    const p = client.requestEval({ game: 1, level: 4, moves: [180] });
+    client.cancel();
+    await expect(p).rejects.toMatchObject({ cancelled: true });
+  });
+
+  it('dispose() terminates the worker without respawning and rejects pending', async () => {
+    const client = createAiClient(factory);
+    const p = client.requestEval({ game: 1, level: 4, moves: [180] });
+    const [w] = FakeWorker.instances;
+    client.dispose();
+    expect(w.terminated).toBe(true);
+    expect(FakeWorker.instances.length).toBe(1);
+    await expect(p).rejects.toMatchObject({ cancelled: true });
+  });
+});
