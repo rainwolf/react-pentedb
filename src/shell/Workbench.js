@@ -77,6 +77,21 @@ export {
 // panel) and still stretch to fill; if they ever stop fitting, the bar scrolls instead of clipping.
 const fitTabsSx = { '& .MuiTab-root': { minWidth: 0, px: 1, flexGrow: 1 } };
 
+// The route-loader key (see loadedRouteKeyRef) for a URL canonicalUrl() produced, so the
+// URL sync can record the key of the route it just navigated to. Mirrors the loader's keys:
+// g:<gid>, w:<wgid>, a:<aid>, p:<game>:<cells>; '/' (and anything else) -> null.
+function routeKeyForPath(pathname) {
+  let m;
+  if ((m = /^\/g\/(\d+)$/.exec(pathname))) return gameTabId(Number(m[1]));
+  if ((m = /^\/w\/(\d+)$/.exec(pathname))) return `w:${Number(m[1])}`;
+  if ((m = /^\/a\/(\d+)$/.exec(pathname))) return `a:${Number(m[1])}`;
+  if ((m = /^\/p\/([^/]+)(?:\/([^/]+))?$/.exec(pathname))) {
+    const parsed = parsePositionParams(m[1], m[2]);
+    return parsed ? `p:${parsed.game}:${parsed.cells.join('-')}` : null;
+  }
+  return null;
+}
+
 export default function Workbench() {
   const { gid, wgid, game: gameParam, moves: movesParam, aid } = useParams();
   const dispatch = useDispatch();
@@ -225,7 +240,7 @@ export default function Workbench() {
       }
       // RTK Query keeps the previous arg's data while fetching: only open for THIS gid's response.
       const gd = gameQuery.data;
-      if (gameQuery.isFetching || !gd || !gd.header || Number(gd.header.gid) !== gidNum) return;
+      if (!gd || !gd.header || Number(gd.header.gid) !== gidNum) return;
       loadedRouteKeyRef.current = key;
       const { tree, path } = buildTreeFromMoves(gd.moves || []);
       dispatch(
@@ -368,25 +383,53 @@ export default function Workbench() {
   // --- Active document -> URL sync -----------------------------------------------
   // replaceState while stepping the cursor within the SAME tab (keeps history length
   // stable); pushState when the active tab itself changes (a "load action" — spec §8).
+  //
+  // Reads the LIVE store, not this render's closure: the loader effect above runs first in
+  // the same commit and may just have opened/activated the routed tab. A closure-stale
+  // activeTab here would navigate back to the previous tab's URL and then forward again
+  // (/g/1 -> /g/2 left history [/g/1, /g/1, /g/2] and refetched game 1).
   const prevActiveIdRef = useRef(activeTab ? activeTab.id : null);
+  // The active document's canonical URL as of the last run: tells a document change (tab
+  // switch, cursor step — the URL must follow) from a route change (the loader must follow).
+  const lastDocUrlRef = useRef(activeTab && activePos ? canonicalUrl(activeTab, activePos) : null);
+  // The tab id a /g/, /w/ or /a/ route resolves to (those ids equal their loader keys).
+  const routedTabKey =
+    gid !== undefined
+      ? gidValid ? gameTabId(gidNum) : null
+      : wgid !== undefined
+        ? wgidValid ? `w:${wgidNum}` : null
+        : aid !== undefined && aidValid
+          ? `a:${aidNum}`
+          : null;
   useEffect(() => {
-    if (!activeTab || !activePos) return;
-    // A routed /g/:gid whose tab is still loading (response pending): the URL is the user's
-    // navigation target, so don't bounce it back to the previously active tab's URL.
-    const pendingGameRoute =
-      gid !== undefined && gidValid && loadedRouteKeyRef.current !== gameTabId(gidNum) && !docs.tabs.some((t) => t.id === gameTabId(gidNum));
-    if (pendingGameRoute) return;
-    const url = canonicalUrl(activeTab, activePos);
+    const live = reduxStore.getState();
+    const liveTab = live.docs.tabs.find((t) => t.id === live.docs.activeTabId) || null;
+    const livePos = liveTab ? selectActivePosition(live) : null;
+    if (!liveTab || !livePos) {
+      lastDocUrlRef.current = null;
+      return;
+    }
+    const url = canonicalUrl(liveTab, livePos);
+    const docChanged = url !== lastDocUrlRef.current;
+    lastDocUrlRef.current = url;
+    // The route points at a tab that doesn't exist yet: its load is pending, or it failed
+    // (404/401/403 — the error banner shows). The URL is the user's target, so leave it
+    // until the user changes the active document (tab click, row open, cursor step).
+    if (routedTabKey && !live.docs.tabs.some((t) => t.id === routedTabKey) && !docChanged) return;
     if (url === location.pathname) {
-      prevActiveIdRef.current = activeTab.id;
+      prevActiveIdRef.current = liveTab.id;
       lastSyncedUrlRef.current = url;
       return;
     }
-    const isTabSwitch = prevActiveIdRef.current !== activeTab.id;
+    const isTabSwitch = prevActiveIdRef.current !== liveTab.id;
     navigate(url, { replace: !isTabSwitch });
-    prevActiveIdRef.current = activeTab.id;
+    prevActiveIdRef.current = liveTab.id;
     lastSyncedUrlRef.current = url;
-  }, [activeTab, activePos, location.pathname, navigate, gid, gidValid, gidNum, docs.tabs]);
+    // Keep the loader's "route already handled" key in step with the URL we just wrote, so
+    // Back/Forward to the previous entry (e.g. /g/1 after a row click opened g:2) is seen as
+    // a route change and activates that tab instead of being bounced to the active one.
+    loadedRouteKeyRef.current = routeKeyForPath(url);
+  }, [activeTab, activePos, location.pathname, navigate, routedTabKey, reduxStore]);
 
   const handleActivate = (id) => dispatch(activateTab(id));
   const handleClose = (id) => dispatch(closeTab(id));

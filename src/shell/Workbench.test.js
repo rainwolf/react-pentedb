@@ -9,9 +9,10 @@
 // the Playwright smoke test); these tests are about routing/tabs/URL sync, and a real
 // <Board> would only add unrelated surface area to fail on.
 import { describe, test, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
+import { useEffect } from 'react';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
-import { MemoryRouter, BrowserRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, BrowserRouter, useNavigate, useLocation, useNavigationType } from 'react-router-dom';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
@@ -49,6 +50,28 @@ vi.mock('../app/api', () => ({
 
 // eslint-disable-next-line import/first
 import { useGameQuery, useAnalysisQuery } from '../app/api';
+
+// The URL-sync tests below used to hang on a loader/sync ping-pong; fail fast instead.
+vi.setConfig({ testTimeout: 10000 });
+
+// Records every router location change as "TYPE path" (PUSH/REPLACE/POP) and exposes navigate.
+// Throws past MAX_NAVS so a loader<->sync bounce loop fails the test instead of hanging it.
+const MAX_NAVS = 40;
+function makeRouterProbe() {
+  const probe = { log: [], navigate: null, pathname: null };
+  function RouterProbe() {
+    const location = useLocation();
+    const type = useNavigationType();
+    probe.navigate = useNavigate();
+    probe.pathname = location.pathname;
+    useEffect(() => {
+      probe.log.push(`${type} ${location.pathname}`);
+      if (probe.log.length > MAX_NAVS) throw new Error(`navigation loop: ${probe.log.slice(-6).join(', ')}`);
+    }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
+    return null;
+  }
+  return { probe, RouterProbe };
+}
 
 function makeStore() {
   return configureStore({ reducer: { docs: docsReducer } });
@@ -421,11 +444,7 @@ describe('/g/:gid loader across navigation (RTK keeps the previous arg data whil
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    let navigateTo;
-    function NavProbe() {
-      navigateTo = useNavigate();
-      return null;
-    }
+    const { probe, RouterProbe } = makeRouterProbe();
     const store = configureStore({
       reducer: { docs: docsReducer, [actualApi.api.reducerPath]: actualApi.api.reducer },
       middleware: (gDM) => gDM().concat(actualApi.api.middleware),
@@ -435,7 +454,7 @@ describe('/g/:gid loader across navigation (RTK keeps the previous arg data whil
         <ThemeModeProvider>
           <ThemeProvider theme={theme}>
             <MemoryRouter initialEntries={['/g/1']}>
-              <NavProbe />
+              <RouterProbe />
               <AppRoutes />
             </MemoryRouter>
           </ThemeProvider>
@@ -444,7 +463,11 @@ describe('/g/:gid loader across navigation (RTK keeps the previous arg data whil
     );
 
     await waitFor(() => expect(store.getState().docs.tabs.map((t) => t.id)).toContain('g:1'));
-    act(() => navigateTo('/g/2'));
+    await waitFor(() => expect(probe.pathname).toBe('/g/1'));
+    const logBefore = probe.log.length;
+    const isGame1 = ([req]) => new URL(req.url).pathname === '/api/db/games/1';
+    const game1FetchesBefore = fetchMock.mock.calls.filter(isGame1).length;
+    act(() => probe.navigate('/g/2'));
     await waitFor(() => expect(fetchMock.mock.calls.some(([req]) => new URL(req.url).pathname === '/api/db/games/2')).toBe(true));
 
     // Game 2 still in flight: RTK is serving game 1's data for the new arg. The loader must
@@ -458,5 +481,114 @@ describe('/g/:gid loader across navigation (RTK keeps the previous arg data whil
     const tab2 = store.getState().docs.tabs.find((t) => t.id === 'g:2');
     expect(tab2.gid).toBe(2);
     expect(mainline(tab2.tree)).toEqual([180, 200, 220]);
+    expect(store.getState().docs.activeTabId).toBe('g:2');
+
+    // Exactly one new history entry, no bounce through /g/1 (which also refetched game 1).
+    await new Promise((r) => setTimeout(r, 50));
+    expect(probe.log.slice(logBefore)).toEqual(['PUSH /g/2']);
+    expect(probe.pathname).toBe('/g/2');
+    expect(fetchMock.mock.calls.filter(isGame1)).toHaveLength(game1FetchesBefore);
+
+    // Back returns to game 1 and activates its tab.
+    act(() => probe.navigate(-1));
+    await waitFor(() => expect(store.getState().docs.activeTabId).toBe('g:1'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(probe.pathname).toBe('/g/1');
+  });
+});
+
+describe('route <-> active tab handshake (MemoryRouter history)', () => {
+  const header = (gid, a, b) => ({ gid, game: 1, player1: { name: a }, player2: { name: b } });
+  const games = {
+    1: { header: header(1, 'Alice', 'Bob'), moves: [180, 181] },
+    3: { header: header(3, 'Eve', 'Fay'), moves: [180, 182] },
+  };
+  // Per-gid mock: known gids resolve, anything else 404s (mirrors the real hook's per-arg state).
+  const perGid = (gid) =>
+    games[gid]
+      ? { data: games[gid], isLoading: false, isSuccess: true, isError: false }
+      : { data: undefined, isLoading: false, isSuccess: false, isError: true, error: { status: 404, data: { error: { message: 'Game not found' } } } };
+
+  function renderTracked(url, store) {
+    const { probe, RouterProbe } = makeRouterProbe();
+    render(
+      <Provider store={store}>
+        <ThemeModeProvider>
+          <ThemeProvider theme={theme}>
+            <MemoryRouter initialEntries={[url]}>
+              <RouterProbe />
+              <AppRoutes />
+            </MemoryRouter>
+          </ThemeProvider>
+        </ThemeModeProvider>
+      </Provider>
+    );
+    return probe;
+  }
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
+
+  test('row-click open (openTab g:2) pushes /g/2; Back returns to /g/1 and activates g:1', async () => {
+    useGameQuery.mockImplementation((gid) => perGid(gid));
+    const store = makeStore();
+    const probe = renderTracked('/g/1', store);
+    await waitFor(() => expect(store.getState().docs.activeTabId).toBe('g:1'));
+
+    // What ResultsList's row click does: open the tab straight in the store, no navigate().
+    act(() => {
+      store.dispatch(openTab({ id: 'g:2', kind: 'game', title: 'Carol vs Dan', game: 1, gid: 2 }));
+    });
+    await waitFor(() => expect(probe.pathname).toBe('/g/2'));
+    expect(probe.log.at(-1)).toBe('PUSH /g/2');
+
+    const before = probe.log.length;
+    act(() => probe.navigate(-1));
+    await waitFor(() => expect(store.getState().docs.activeTabId).toBe('g:1'));
+    await settle();
+    expect(probe.pathname).toBe('/g/1');
+    expect(probe.log.slice(before)).toEqual(['POP /g/1']);
+
+    // Forward goes back to g:2 the same way.
+    act(() => probe.navigate(1));
+    await waitFor(() => expect(store.getState().docs.activeTabId).toBe('g:2'));
+    await settle();
+    expect(probe.pathname).toBe('/g/2');
+  });
+
+  test('a failed /g/2 keeps its URL + error until the user switches tabs, then the URL follows', async () => {
+    useGameQuery.mockImplementation((gid) => perGid(gid));
+    const store = makeStore();
+    store.dispatch(openTab({ id: 'g:3', kind: 'game', title: 'Eve vs Fay', game: 1, gid: 3 }));
+    const probe = renderTracked('/g/1', store);
+    await waitFor(() => expect(store.getState().docs.activeTabId).toBe('g:1'));
+
+    act(() => probe.navigate('/g/2'));
+    expect((await screen.findByRole('alert')).textContent).toBe('Game not found');
+    await settle();
+    // Not bounced back to the still-active g:1.
+    expect(probe.pathname).toBe('/g/2');
+    expect(store.getState().docs.tabs.find((t) => t.id === 'g:2')).toBeUndefined();
+
+    fireEvent.click(screen.getByText('Eve vs Fay'));
+    await waitFor(() => expect(probe.pathname).toBe('/g/3'));
+    expect(probe.log.at(-1)).toBe('PUSH /g/3');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByText('Alice vs Bob'));
+    await waitFor(() => expect(probe.pathname).toBe('/g/1'));
+  });
+
+  test('/a/:aid pending load does not bounce the URL back to the active tab', async () => {
+    useGameQuery.mockImplementation((gid) => perGid(gid));
+    // Analysis 5 stays pending (no data, no error).
+    useAnalysisQuery.mockReturnValue({ data: undefined, isLoading: true, isSuccess: false, isError: false });
+    const store = makeStore();
+    const probe = renderTracked('/g/1', store);
+    await waitFor(() => expect(store.getState().docs.activeTabId).toBe('g:1'));
+
+    const before = probe.log.length;
+    act(() => probe.navigate('/a/5'));
+    await settle();
+    expect(probe.pathname).toBe('/a/5');
+    expect(probe.log.slice(before)).toEqual(['PUSH /a/5']);
   });
 });
