@@ -32,13 +32,13 @@ test.describe('viewer', () => {
     await page.keyboard.press('ArrowRight');
     await expect.poll(() => activeMovesLen(page)).toBe(1);
 
-    // Mouse wheel over the board steps prev / next. Dispatch a real, bubbling WheelEvent (with a
-    // genuine deltaY) so React's delegated onWheel listener at the root container receives it.
+    // Alt + mouse wheel over the board steps prev / next. Dispatch a real WheelEvent (with a
+    // genuine deltaY) so the board pane's native wheel listener receives it.
     // Cursor is at move 1; wheeling up steps back to 0 and down returns to 1 — works for any game
     // with at least one move (some archived games are short forfeits).
     const pane = page.getByTestId('board-pane');
     const wheel = (deltaY) =>
-      pane.evaluate((el, dy) => el.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true })), deltaY);
+      pane.evaluate((el, dy) => el.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, altKey: true, bubbles: true, cancelable: true })), deltaY);
     await wheel(-120);
     await expect.poll(() => activeMovesLen(page)).toBe(0);
     await wheel(120);
