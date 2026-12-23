@@ -15,7 +15,10 @@ function ThemedShell() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <BrowserRouter basename={ROUTER_BASENAME || undefined}>
+      {/* react-router 7 wraps location updates in startTransition by default. Workbench's
+          route <-> active-tab sync needs them synchronous: a store update that lands before
+          the location does makes the route loader re-activate the previous tab. */}
+      <BrowserRouter basename={ROUTER_BASENAME || undefined} useTransitions={false}>
         <ErrorBoundary>
           <AppRoutes />
         </ErrorBoundary>
