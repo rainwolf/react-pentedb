@@ -84,7 +84,7 @@ function renderWithMemoryRouter(url, store) {
     <Provider store={store}>
       <ThemeModeProvider>
         <ThemeProvider theme={theme}>
-          <MemoryRouter initialEntries={[url]}>
+          <MemoryRouter initialEntries={[url]} useTransitions={false}>
             <AppRoutes />
           </MemoryRouter>
         </ThemeProvider>
@@ -106,7 +106,7 @@ function renderWithBrowserRouter(store, initialPath) {
     <Provider store={store}>
       <ThemeModeProvider>
         <ThemeProvider theme={theme}>
-          <BrowserRouter>
+          <BrowserRouter useTransitions={false}>
             <AppRoutes />
           </BrowserRouter>
         </ThemeProvider>
@@ -453,7 +453,7 @@ describe('/g/:gid loader across navigation (RTK keeps the previous arg data whil
       <Provider store={store}>
         <ThemeModeProvider>
           <ThemeProvider theme={theme}>
-            <MemoryRouter initialEntries={['/g/1']}>
+            <MemoryRouter initialEntries={['/g/1']} useTransitions={false}>
               <RouterProbe />
               <AppRoutes />
             </MemoryRouter>
@@ -515,7 +515,7 @@ describe('route <-> active tab handshake (MemoryRouter history)', () => {
       <Provider store={store}>
         <ThemeModeProvider>
           <ThemeProvider theme={theme}>
-            <MemoryRouter initialEntries={[url]}>
+            <MemoryRouter initialEntries={[url]} useTransitions={false}>
               <RouterProbe />
               <AppRoutes />
             </MemoryRouter>
