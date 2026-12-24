@@ -54,6 +54,7 @@ export function explainFlag({ game, line, flag }) {
   const lines = top.map((f) => f.text);
   // Only opponent-side threats are drawn; mover-side "misses" lines add no kinds.
   const threatKinds = [...new Set(top.filter((f) => f.opponent).map((f) => f.cat))];
-  if (!lines.length && flag.forcedBy) lines.push(NAMES[flag.forcedBy] + ' can force a win from here.');
+  if (flag.kind === 'loses') lines.push(NAMES[3 - flag.mover] + ' wins the game after this move.');
+  else if (!lines.length && flag.forcedBy) lines.push(NAMES[flag.forcedBy] + ' can force a win from here.');
   return { lines, threatKinds };
 }

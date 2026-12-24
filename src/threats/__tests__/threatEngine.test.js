@@ -412,6 +412,47 @@ describe('captured-stone filter (§9.1)', () => {
   });
 });
 
+// ---- self-capture (poof): the last-moved stone is no longer on the board --------------
+
+describe('self-capture (Poof-Pente / O-Pente)', () => {
+  it('last move poofed: threats belong to the right sides, as if the poofed cells were empty', () => {
+    const at = (x, y) => y * W + x;
+    // P1's last stone at (10,9) completes O X X O on row 9, so both P1 stones vanish. P2 keeps an
+    // open three on column 8, which P1 (who just moved) now has to face.
+    const moves = [
+      at(9, 9), at(8, 9), at(3, 3), at(11, 9), at(3, 15), at(8, 10), at(15, 3), at(8, 11), at(10, 9),
+    ];
+    const cells = { [at(3, 3)]: 1, [at(3, 15)]: 1, [at(15, 3)]: 1 };
+    [at(8, 9), at(11, 9), at(8, 10), at(8, 11)].forEach((c) => { cells[c] = 2; });
+    const game = { getPosition: (c) => cells[c] || 0, captures: [undefined, 2, 0] };
+
+    const r = analyzePosition({ game, moves, boardW: W, boardH: H });
+    const tria = r.threats.find((t) => t.type === TYPE_TRIA);
+    expect(tria.player).toBe(2);
+    expect(tria.cells).toEqual([at(8, 9), at(8, 10), at(8, 11)]);
+    // P2 is to move, so extending its own three ranks as offense.
+    expect([at(8, 8), at(8, 12)]).toContain(r.ranks[0].cell);
+  });
+
+  it('player 2 poofs: the result matches the same board with a surviving P2 stone listed last', () => {
+    const at = (x, y) => y * W + x;
+    // P2's (10,9) completes X O O X on row 9 and both P2 stones vanish; P1 has an open three.
+    const moves = [
+      at(8, 9), at(9, 9), at(11, 9), at(3, 3), at(8, 10), at(3, 15), at(8, 11), at(10, 9),
+    ];
+    const cells = { [at(3, 3)]: 2, [at(3, 15)]: 2 };
+    [at(8, 9), at(11, 9), at(8, 10), at(8, 11)].forEach((c) => { cells[c] = 1; });
+    const game = { getPosition: (c) => cells[c] || 0, captures: [undefined, 0, 2] };
+
+    const poofed = analyzePosition({ game, moves, boardW: W, boardH: H });
+    const reference = analyzePosition({
+      game, moves: [...moves.slice(0, 5), at(10, 9), at(8, 11), at(3, 15)], boardW: W, boardH: H,
+    });
+    expect(poofed.ranks.length).toBeGreaterThan(0);
+    expect(poofed.ranks).toEqual(reference.ranks);
+  });
+});
+
 // ---- empty board ---------------------------------------------------------------------
 
 describe('empty board', () => {

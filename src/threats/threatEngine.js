@@ -1054,7 +1054,9 @@ class PenteAnalyzer {
   analyzeMove() {
     const board = this.board;
     const move = board.getMove(board.getNumMoves() - 1);
-    const p = board.getPosition(move);
+    // A poof (Poof-Pente / O-Pente self-capture) removes the stone just played, so its cell reads
+    // empty; the mover then comes from strict alternation, as the §9.1 filter below assumes.
+    const p = board.getPosition(move) || ((board.getNumMoves() - 1) % 2) + 1;
 
     const analysis = new PositionAnalysis(
       [0, board.getNumCaptures(1), board.getNumCaptures(2)],

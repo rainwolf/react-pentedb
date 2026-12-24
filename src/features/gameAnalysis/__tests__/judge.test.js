@@ -86,6 +86,20 @@ describe('judgeGame', () => {
     expect(flags).toEqual([]);
   });
 
+  it('final move that loses the game (self-poof) is flagged', () => {
+    const l = [180, 181, 182, 183, 50, 51, 52, 53, 54];
+    const flags = judgeGame(mk([[8, {best: 99, score: 200}]], [[8, {score: -200}]], {line: l, winner: 2}));
+    expect(flags).toEqual([
+      {ply: 8, mover: 1, played: 54, best: 99, from: 'even', to: 'losing', kind: 'loses', forcedBy: null},
+    ]);
+  });
+
+  it('final losing move is not flagged when the best move was lost too', () => {
+    const l = [180, 181, 182, 183, 50, 51, 52, 53, 54];
+    const flags = judgeGame(mk([[8, {best: 99, score: -11990}]], [[8, {score: 11990}]], {line: l, winner: 2}));
+    expect(flags).toEqual([]);
+  });
+
   it('skips plies with a missing eval', () => {
     expect(() => judgeGame(mk([[4, {best: 99, score: 0}]], [[4, {score: -200}]]))).not.toThrow();
     expect(judgeGame(mk([[4, {best: 99, score: 0}]], [[4, {score: -200}]]))).toEqual([]);

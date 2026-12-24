@@ -26,6 +26,7 @@ const MIN_MOVES = 4;
 function kindText(flag) {
   if (flag.kind === 'missed-win') return 'missed a forced win';
   if (flag.kind === 'allows-win') return 'lets ' + COLOUR[3 - flag.mover] + ' force a win';
+  if (flag.kind === 'loses') return 'loses the game on the spot';
   return 'position went from ' + flag.from + ' to ' + flag.to;
 }
 

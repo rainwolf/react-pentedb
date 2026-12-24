@@ -23,6 +23,11 @@ describe('explainFlag', () => {
     expect(f.lines).toEqual(['Black can force a win from here.']);
   });
 
+  test('a game-losing final move says who wins', () => {
+    const f = explainFlag({ game: 11, line: [...PREFIX, 100], flag: flag({ kind: 'loses' }) });
+    expect(f.lines).toEqual(['Black wins the game after this move.']);
+  });
+
   test('forcedBy fallback when Pente yields no threat lines', () => {
     const r = explainFlag({ game: 1, line: [...PREFIX, 100], flag: flag({ played: 100, best: 100, forcedBy: 1 }) });
     expect(r.lines).toEqual(['White can force a win from here.']);

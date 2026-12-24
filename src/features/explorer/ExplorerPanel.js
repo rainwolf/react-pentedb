@@ -22,7 +22,7 @@
 // is informational only and must NOT be re-applied to nextMoves; that would double-rotate and
 // corrupt the cell. The separate VIEW-rotation transform (for a locally-rotated board display)
 // lives entirely in HeatOverlay (used by BoardHeatOverlay over the real board).
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
@@ -55,7 +55,7 @@ import useDebouncedPosition from './useDebouncedPosition';
 import StatsRows from './StatsRows';
 import ActiveFilters from './ActiveFilters';
 import TextField from '@mui/material/TextField';
-import { displayedCandidates } from './displayedCandidates';
+import { displayedCandidates, occupiedCells } from './displayedCandidates';
 import { usableCandidates } from './heatScale';
 
 // "Show" counter. Keeps a local string draft so the field can be cleared / retyped; commits to the
@@ -132,8 +132,9 @@ export default function ExplorerPanel() {
   // BEFORE the heat domain and the list — the SAME filter BoardHeatOverlay applies, so the list
   // and the board heat stay on one filtered set and their green→red ramps agree. `sortMode` only
   // reorders the list (popularity vs win rate); the board heat colouring is unaffected.
-  const rows = displayedCandidates(nextMoves, moves, sortMode, limit);
-  const availableCount = usableCandidates(nextMoves, moves).length;
+  const occupied = useMemo(() => (pos ? occupiedCells(pos.game, pos.moves) : []), [pos]);
+  const rows = displayedCandidates(nextMoves, occupied, sortMode, limit);
+  const availableCount = usableCandidates(nextMoves, occupied).length;
   const totalGames = data ? data.totalGames : null;
   const totalWinPct = data ? data.totalWinPct : null;
 

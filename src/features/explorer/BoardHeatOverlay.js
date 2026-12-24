@@ -13,7 +13,7 @@
 // no api slice there is nothing to query, so we detect its absence and render nothing WITHOUT
 // ever invoking the query hook (which would otherwise require the api middleware/reducer). The
 // query hook lives in the inner BoardHeatData, mounted only once the api slice is present.
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { usePingQuery } from '../../app/api';
@@ -33,7 +33,7 @@ import {
 import { gridSizeForGame } from '../../board/boardGeometry';
 import useDebouncedPosition from './useDebouncedPosition';
 import HeatOverlay from './HeatOverlay';
-import { displayedCandidates } from './displayedCandidates';
+import { displayedCandidates, occupiedCells } from './displayedCandidates';
 
 // Inner: runs the position-stats query. Only mounted when the api slice exists (see below).
 function BoardHeatData() {
@@ -85,7 +85,8 @@ function BoardHeatData() {
   // Same exclusion as the list (ExplorerPanel): drop candidates already on the board so an echoed
   // played cell neither anchors the domain nor paints a disc over its own stone — one filtered set.
   // Same helper as the list (sort, then first N) so board discs == listed rows.
-  const cells = displayedCandidates(nextMoves, moves, sortMode, limit);
+  const occupied = useMemo(() => (pos ? occupiedCells(pos.game, pos.moves) : []), [pos]);
+  const cells = displayedCandidates(nextMoves, occupied, sortMode, limit);
   if (!on || !hasPos || cells.length === 0) return null;
 
   return (

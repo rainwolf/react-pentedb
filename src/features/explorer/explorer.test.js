@@ -58,6 +58,8 @@ import heatColor, {
   LOW_SAMPLE_COLOR,
 } from './heatScale';
 // eslint-disable-next-line import/first
+import { occupiedCells } from './displayedCandidates';
+// eslint-disable-next-line import/first
 import useDebouncedPosition from './useDebouncedPosition';
 // eslint-disable-next-line import/first
 import StatsRows, { sortedRows, totalsRow, moveLabel } from './StatsRows';
@@ -261,6 +263,21 @@ describe('usableCandidates — occupied cells excluded before the heat domain', 
 
   test('keeps every candidate when none is occupied', () => {
     expect(usableCandidates(NEXT_MOVES, [180]).map((c) => c.move)).toEqual([200, 220, 240]);
+  });
+
+  test('occupiedCells: cells emptied by a poof or capture are candidates again', () => {
+    const cands = [180, 181, 179, 100].map((move) => ({ move, games: 10, wins: 5, winPct: 50 }));
+    const poof = [180, 179, 60, 182, 181]; // Poof-Pente: 180 and 181 vanish
+    expect(usableCandidates(cands, occupiedCells(11, poof)).map((c) => c.move)).toEqual([180, 181, 100]);
+    expect(usableCandidates(cands, occupiedCells(1, poof)).map((c) => c.move)).toEqual([100]);
+    const capture = [180, 181, 60, 182, 183]; // Pente: 181 and 182 are captured
+    expect(usableCandidates(cands, occupiedCells(1, capture)).map((c) => c.move)).toEqual([181, 179, 100]);
+  });
+
+  test('occupiedCells keeps a played pass on every board size', () => {
+    for (const [game, n] of [[19, 19], [21, 9], [23, 13], [31, 15]]) {
+      expect(occupiedCells(game, [0, n * n, 5])).toEqual([0, n * n, 5]);
+    }
   });
 
   test('is null-safe on empty inputs', () => {

@@ -123,6 +123,16 @@ describe('threatModel', () => {
   });
 });
 
+describe('ThreatBands — self-capture variants', () => {
+  test.each([[11, 'Poof-Pente'], [25, 'O-Pente']])('variant %i (%s): a poofing last move renders without throwing', (game) => {
+    const at = (x, y) => y * N + x;
+    const moves = [at(9, 9), at(8, 9), at(3, 3), at(11, 9), at(10, 9)];
+    expect(buildBoardGame(game, moves).getPosition(at(10, 9))).toBe(0); // the stone poofed
+    const store = makeStore({ moves, game, toggles: ALL_ON });
+    expect(() => renderWith(store, <ThreatBands rotation={0} />)).not.toThrow();
+  });
+});
+
 describe('ThreatBands — toggle state drives which bands render', () => {
   test('all toggles on: one band per shown threat (engine-driven count)', () => {
     const store = makeStore({ toggles: ALL_ON });
