@@ -53,16 +53,16 @@ export function heatDomain(values = []) {
 }
 
 // usableCandidates — the candidate set the heat should actually consider: the backend's
-// nextMoves MINUS any cell already on the board (cell ∈ the active position's played `moves`).
+// nextMoves MINUS any cell already on the board (`occupied`, see occupiedCells).
 // The position-stats nextMoves occasionally echoes an already-played cell (e.g. K10 at 0% / a
 // few games for position [180]); left in, that 0% cell anchors the domain min and compresses
 // every real candidate toward green, and paints a stray disc over the played stone. Excluding
 // it HERE — BEFORE heatDomain and before any render — is what both the list (StatsRows via
 // ExplorerPanel) and the board (HeatOverlay via BoardHeatOverlay) call, so they stay on the
 // SAME filtered set and their green→red ramps agree cell-for-cell.
-export function usableCandidates(nextMoves = [], moves = []) {
-  const played = new Set(moves);
-  return nextMoves.filter((c) => c && !played.has(c.move));
+export function usableCandidates(nextMoves = [], occupied = []) {
+  const taken = new Set(occupied);
+  return nextMoves.filter((c) => c && !taken.has(c.move));
 }
 
 // Wilson score interval LOWER bound (95% by default, z = 1.96) for wins out of games. A

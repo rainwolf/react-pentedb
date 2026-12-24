@@ -101,6 +101,34 @@ afterEach(() => {
   cleanup();
 });
 
+// Lines found by comparing with the server rules; the last ply is the interesting one.
+describe('startRun — a final move that loses', () => {
+  async function flagsFor(game, line, best, bestScore) {
+    const last = line.length - 1;
+    runGame.mockResolvedValue({
+      evals: new Map([[last, { best, score: 0 }]]),
+      bestEvals: new Map([[last, { score: bestScore }]]),
+    });
+    const store = makeStore(line, game);
+    startRun(store.dispatch, { game, line, level: 4, sig: 'x' });
+    await waitFor(() => expect(selectGameAnalysis(store.getState()).status).toBe('done'));
+    return selectGameAnalysis(store.getState()).flags;
+  }
+
+  test('a stone added after the game was already lost is not flagged', async () => {
+    const line = [180, 121, 219, 122, 201, 218, 163, 140, 161, 143, 217, 139, 125, 141, 220, 162, 144, 200, 196, 182, 158, 142, 20];
+    expect(await flagsFor(1, line, 104, 0)).toEqual([]);
+  });
+
+  test('a losing self-poof is flagged even when the engine misreads the winning alternative', async () => {
+    // 239 makes five for the mover, but the engine scores the finished position for the other side.
+    const line = [180, 196, 159, 142, 201, 143, 217, 178, 125, 162, 179, 160, 141, 216, 182, 144, 199, 181, 158, 179, 124, 121, 197, 177, 163, 139, 180, 120, 218, 123, 140, 219, 215, 198, 220, 159, 177, 161, 200, 196, 141];
+    const flags = await flagsFor(11, line, 239, 30000);
+    expect(flags).toHaveLength(1);
+    expect(flags[0]).toMatchObject({ ply: 40, mover: 1, best: 239, from: 'winning', to: 'losing', kind: 'loses' });
+  });
+});
+
 describe('GameAnalysisPanel', () => {
   test('unsupported variant shows the fallback and no run button', () => {
     mount(makeStore(LINE, 13));

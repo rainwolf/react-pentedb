@@ -69,6 +69,67 @@ function rowWinner(board, size, need) {
   return 0;
 }
 
+// Poof-Pente and O-Pente can raise both counters on one move, so the server also requires a
+// LEAD: level at or above the threshold, play goes on. Returns the winner's colour or 0.
+function captureLeadWinner(captures, threshold) {
+  const p1 = captures[2];
+  const p2 = captures[1];
+  if (p1 === p2 || Math.max(p1, p2) < threshold) return 0;
+  return p1 > p2 ? 1 : 2;
+}
+
+// Can the five `run` (cells of colour p) lose a stone to a capture on the next move? Mirrors
+// OPenteState.isGameOver, including its edge test: a cell is rejected only when it jumps between
+// the two edge columns relative to the run's stone, or leaves the board at the top or bottom.
+function runIsBreakable(at, size, run, p) {
+  const op = 3 - p;
+  const steps = [1, size - 1, size, size + 1];
+  const valid = (c, from) => {
+    if (c < 0 || c >= size * size) return false;
+    const a = from % size;
+    const b = c % size;
+    return !((a === 0 && b === size - 1) || (a === size - 1 && b === 0));
+  };
+  // One end flanked by an opponent stone, the other end empty.
+  const open = (a, b) => (a === op && b === 0) || (a === 0 && b === op);
+  return run.some((cell) => steps.some((step) => [step, -step].some((d) => {
+    const near = cell + d;
+    const back = cell - d;
+    if (!valid(near, cell) || !valid(back, cell) || at(near) !== p) return false;
+    const far = cell + 2 * d;
+    if (!valid(far, cell)) return false;
+    if (open(at(back), at(far))) return true; // pair: cell, near
+    const far3 = cell + 3 * d;
+    if (at(far) === p && valid(far3, cell) && open(at(back), at(far3))) return true; // three, from its end
+    const back2 = cell - 2 * d;
+    return at(back) === p && valid(back2, cell) && open(at(back2), at(far)); // three, from its middle
+  })));
+}
+
+// O-Pente: a five wins only when it cannot be broken by a capture, or when it is still there on
+// its owner's next turn. The side to move takes precedence, as on the server.
+function oPenteRowWinner(game, size) {
+  const at = (c) => game.getPosition(c);
+  const toMove = 1 + (game.moves.length % 2);
+  let winner = 0;
+  for (const [dx, dy] of DIRECTIONS) {
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const inside = (k) => x + k * dx >= 0 && x + k * dx < size && y + k * dy >= 0 && y + k * dy < size;
+        const cellAt = (k) => (y + k * dy) * size + x + k * dx;
+        const p = at(cellAt(0));
+        if ((p !== 1 && p !== 2) || (inside(-1) && at(cellAt(-1)) === p)) continue; // empty or mid-run
+        const run = [];
+        for (let k = 0; inside(k) && at(cellAt(k)) === p; k++) run.push(cellAt(k));
+        if (run.length < 5) continue;
+        if (p === toMove) return p;
+        if (!runIsBreakable(at, size, run, p)) winner = p;
+      }
+    }
+  }
+  return winner;
+}
+
 // Evaluate whether a line is over.
 //   gameId — numeric variant id (as understood by GameClass / boardGeometry)
 //   moves  — array of flat board-index moves in play order (variations already flattened)
@@ -85,14 +146,20 @@ export function evaluateGame(gameId, moves) {
   (moves || []).forEach((m) => game.addMove(m));
 
   const size = gridSizeForGame(gameId);
+  const key = variantKey(gameId);
 
   // 1. n-in-a-row.
-  const rowWin = rowWinner(game.abstractBoard, size, winLength(gameId));
+  const rowWin = key === 'o-pente'
+    ? oPenteRowWinner(game, size)
+    : rowWinner(game.abstractBoard, size, winLength(gameId));
   if (rowWin) return { over: true, winner: rowWin, reason: 'row' };
 
   // 2. capture threshold (only for variants that have capture wins).
   const threshold = captureThreshold(gameId);
-  if (threshold != null) {
+  if (key === 'poof-pente' || key === 'o-pente') {
+    const winner = captureLeadWinner(game.captures, threshold);
+    if (winner) return { over: true, winner, reason: 'captures' };
+  } else if (threshold != null) {
     if (game.captures[2] >= threshold) return { over: true, winner: 1, reason: 'captures' };
     if (game.captures[1] >= threshold) return { over: true, winner: 2, reason: 'captures' };
   }

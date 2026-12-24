@@ -3,7 +3,7 @@
 // before lowering it.
 export const THRESHOLDS = {forced: 11000, heurEdge: Infinity};
 
-const WIN_SCORE = 30000;
+export const WIN_SCORE = 30000;
 const RANK = {losing: 0, even: 1, winning: 2};
 
 export function bucket(score, t = THRESHOLDS) {
@@ -31,15 +31,19 @@ export function judgeGame({line, evals, bestEvals, winner, t = THRESHOLDS}) {
     if (!ev || line[i] === ev.best) continue;
     const mover = (i % 2) + 1;
     const next = evals.get(i + 1);
+    // The final move can also LOSE on the spot: a self-poof that hands over the last captures, or
+    // (O-Pente) leaving a five unbroken.
+    const ended = !next && i === line.length - 1 && winner !== 0;
     let played;
     if (next) played = -next.score;
-    else if (i === line.length - 1 && winner === mover) played = WIN_SCORE;
+    else if (ended) played = winner === mover ? WIN_SCORE : -WIN_SCORE;
     else continue;
     const bestEval = bestEvals.get(i);
     if (!bestEval) continue;
     const bestScore = -bestEval.score;
-    const kind = classify(played, bestScore, t);
+    let kind = classify(played, bestScore, t);
     if (!kind) continue;
+    if (ended && kind === 'allows-win') kind = 'loses';
     const opponent = mover === 1 ? 2 : 1;
     flags.push({
       ply: i,

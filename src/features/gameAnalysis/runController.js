@@ -5,7 +5,7 @@ import { closeTab } from '../../model/docSlice';
 import { evaluateGame } from '../../game/winCheck';
 import { defaultWorkerFactory } from '../ai/aiClient';
 import { poolSize, createAnalysisPool, runGame } from './analysisRunner';
-import { judgeGame, THRESHOLDS } from './judge';
+import { judgeGame, THRESHOLDS, WIN_SCORE } from './judge';
 import { explainFlag } from './explain';
 import { started, progressed, finished, failed, cancelled } from './gameAnalysisSlice';
 
@@ -49,7 +49,18 @@ export function startRun(dispatch, { game, line, level, sig, tabId = null }) {
         // Heuristic 'worse' flags are calibrated for Pente / Speed Pente only; other variants
         // get forced-win flags alone.
         const t = game === 1 || game === 2 ? THRESHOLDS : { ...THRESHOLDS, heurEdge: Infinity };
-        const flags = judgeGame({ line, evals, bestEvals, winner, t });
+        const last = line.length - 1;
+        // A stone added after the game was already over decided nothing: don't judge it.
+        const decided = winner && !evaluateGame(game, line.slice(0, last)).over ? winner : 0;
+        // The engine can misread a finished position, so when the last move lost but its best
+        // alternative won outright, score that alternative from the rules.
+        const mover = (last % 2) + 1;
+        const lastEval = evals.get(last);
+        if (decided && decided !== mover && lastEval && bestEvals.has(last)
+          && evaluateGame(game, line.slice(0, last).concat(lastEval.best)).winner === mover) {
+          bestEvals.set(last, { score: -WIN_SCORE });
+        }
+        const flags = judgeGame({ line, evals, bestEvals, winner: decided, t });
         const explanations = {};
         for (const f of flags) explanations[f.ply] = explainFlag({ game, line, flag: f });
         stop();

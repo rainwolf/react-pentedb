@@ -109,6 +109,71 @@ describe('evaluateGame — Connect6 needs six (ids 13/14)', () => {
   });
 });
 
+// Lines checked against the server's Java rules (SimplePoofPenteState / OPenteState).
+describe('evaluateGame — O-Pente (id 25) five in a row', () => {
+  const five = [cell(5, 5), cell(6, 5), cell(7, 5), cell(8, 5), cell(9, 5)];
+
+  test('an unbreakable five wins at once', () => {
+    expect(evaluateGame(25, p1Line(five).slice(0, 9))).toEqual({ over: true, winner: 1, reason: 'row' });
+  });
+
+  // (7,6) hangs under the five; P2 at (7,7) can capture the pair (7,5),(7,6) from (7,4).
+  const breakable = [
+    five[0], cell(7, 7), five[1], cell(0, 18), five[2], cell(3, 18), cell(7, 6), cell(6, 18),
+    five[3], cell(9, 18), five[4],
+  ];
+  test('a five the opponent can still break by capture is not over', () => {
+    expect(evaluateGame(25, breakable)).toEqual({ over: false, winner: 0, reason: null });
+  });
+  test('the same five wins once the opponent has not broken it', () => {
+    expect(evaluateGame(25, [...breakable, cell(12, 18)])).toEqual({ over: true, winner: 1, reason: 'row' });
+  });
+  test('and is gone when the opponent does break it', () => {
+    expect(evaluateGame(25, [...breakable, cell(7, 4)])).toEqual({ over: false, winner: 0, reason: null });
+  });
+  test('breakable fives still win in the other variants', () => {
+    expect(evaluateGame(11, breakable)).toEqual({ over: true, winner: 1, reason: 'row' });
+    expect(evaluateGame(1, breakable)).toEqual({ over: true, winner: 1, reason: 'row' });
+  });
+
+  test('a five breakable only through a three-stone capture is not over', () => {
+    const line = [
+      five[0], cell(7, 8), five[1], cell(0, 18), five[2], cell(3, 18), cell(7, 6), cell(6, 18),
+      cell(7, 7), cell(9, 18), five[3], cell(12, 18), five[4],
+    ];
+    expect(evaluateGame(25, line)).toEqual({ over: false, winner: 0, reason: null });
+  });
+});
+
+describe('evaluateGame — poof variants need a capture LEAD', () => {
+  // Each round, both sides capture one pair in their own area.
+  function bothCapture(rounds) {
+    const moves = [];
+    for (let k = 0; k < rounds; k++) {
+      const r = 1 + 2 * k;
+      moves.push(cell(1, r), cell(11, r)); // anchors
+      moves.push(cell(12, r), cell(2, r)); // first victims
+      moves.push(cell(13, r), cell(3, r)); // second victims
+      moves.push(cell(4, r), cell(14, r)); // closers: both pairs captured
+    }
+    return moves;
+  }
+  test.each([[11, 5], [25, 8]])('variant %i: level at/over the threshold plays on; the leader wins', (id, rounds) => {
+    const level = bothCapture(rounds);
+    expect(evaluateGame(id, level)).toEqual({ over: false, winner: 0, reason: null });
+    // Stopping before P2's last closer leaves P1 ahead at the threshold.
+    expect(evaluateGame(id, level.slice(0, -1))).toEqual({ over: true, winner: 1, reason: 'captures' });
+  });
+
+  test('player 2 wins when ahead with both over the threshold', () => {
+    const level = bothCapture(5);
+    const r = 13;
+    // P2 captures a sixth pair; P1's remaining moves are harmless.
+    const line = [...level, cell(12, r), cell(11, r), cell(13, r), cell(14, r)];
+    expect(evaluateGame(11, line)).toEqual({ over: true, winner: 2, reason: 'captures' });
+  });
+});
+
 describe('evaluateGame — capture thresholds', () => {
   test('Pente (id 1): 5th captured pair (10 stones) wins', () => {
     expect(evaluateGame(1, pairCaptures(5))).toEqual({ over: true, winner: 1, reason: 'captures' });
