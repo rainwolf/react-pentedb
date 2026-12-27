@@ -15,6 +15,7 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/re
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import { exportGamePgn } from '../../export/pgn';
+import { exportAnalysisSgf } from '../../export/sgf';
 
 const apiMock = vi.hoisted(() => ({
   useImportGamesMutation: vi.fn(),
@@ -257,6 +258,28 @@ describe('parseImportText — preview rows', () => {
     const rows = parseImportText('bad.pgn', illegalPgn());
     expect(rows[0].status.ok).toBe(false);
     expect(rows[0].status.reason).toBeTruthy();
+  });
+});
+
+describe('parseImportText — variants', () => {
+  const analysisSgf = (game, tree) => exportAnalysisSgf({ name: 'Study', game, tree });
+  const line = (...cells) => cells.reduceRight((kids, m) => [{ m, ...(kids && { kids }) }], undefined);
+
+  test.each([17, 20, 27, 32])('an exported analysis of variant %i is a valid row of that variant', (game) => {
+    const first = centerCell(game);
+    const [row] = parseImportText('a.sgf', analysisSgf(game, { root: { m: null, kids: line(first, first + 1) } }));
+    expect(row).toMatchObject({ gameId: game, status: { ok: true }, moves: [first, first + 1] });
+  });
+
+  test('a turn-based SGF is a row of the standard variant', () => {
+    const [row] = parseImportText('tb.sgf', '(;GM[151] DBNM[x] PW[a] PB[b](;B[K10];W[J10]))');
+    expect(row).toMatchObject({ gameId: 1, variant: 'pente', status: { ok: true } });
+    expect(toGamePayload(row).game).toBe(1);
+  });
+
+  test('an SGF of a game the workbench does not have is refused', () => {
+    const [row] = parseImportText('go.sgf', '(;GM[1] DBNM[x](;B[K10]))');
+    expect(row.status).toEqual({ ok: false, reason: 'Unknown or unsupported variant' });
   });
 });
 

@@ -31,7 +31,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 
-import { parseSgf, getGameId } from '../../export/sgf';
+import { parseSgf } from '../../export/sgf';
 import { parsePgn } from '../../export/pgn';
 import { recordToServer } from '../../export/gameRecord';
 import { createTree, addMove, mainline, fromWire, toWire } from '../../model/gameTree';
@@ -194,14 +194,14 @@ export function parseImportText(fileName, text) {
     const r = parseSgf(text);
     records =
       r.kind === 'analysis'
-        ? [{ kind: 'analysis', name: r.name, tree: r.tree, gameId: getGameId(r.game), warnings: r.warnings }]
+        ? [{ kind: 'analysis', name: r.name, tree: r.tree, gameId: r.gameId, warnings: r.warnings }]
         : [
             {
               kind: 'game',
               header: r.header,
               moves: r.moves,
               name: r.name,
-              gameId: r.header ? r.header.game : getGameId(r.game),
+              gameId: r.gameId,
               warnings: r.warnings,
             },
           ];
