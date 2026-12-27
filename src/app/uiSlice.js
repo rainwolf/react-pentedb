@@ -78,6 +78,8 @@ export function persistGamesPageSize(n) {
   }
 }
 
+const DEFAULT_FILTERS_GAME = 1;
+
 const uiSlice = createSlice({
   name: 'ui',
   // `heatOnBoard` (explorer feedback rework): the green→red candidate heat is overlaid on the
@@ -90,9 +92,10 @@ const uiSlice = createSlice({
     // Shared by position-stats and the games-through-position list (desktop parity: one
     // filter per tab feeding both). FilterForm edits a local draft and applies it here.
     filters: null,
-    // Variant the applied `filters` belong to (null = not yet observed). site/event/round/section
-    // are per-variant names; venueGuard calls syncFiltersGame on every active-game change.
-    filtersGame: null,
+    // Variant the applied `filters` belong to, and the one FilterForm shows: Pente until a tab
+    // opens. site/event/round/section are per-variant names; venueGuard calls syncFiltersGame on
+    // every active-game change, the only place that drops them.
+    filtersGame: DEFAULT_FILTERS_GAME,
     gamesPageSize: loadGamesPageSize(),
     rotation: 0,
     threats: defaultThreats(),
@@ -114,15 +117,14 @@ const uiSlice = createSlice({
     clearFilters(state) {
       state.filters = null;
     },
-    // Active tab's game changed (or first seen): drop the per-variant venue fields so chips and
-    // requests never carry another variant's site/event. Collapses to null when nothing is left.
+    // Active tab's game changed: drop the per-variant venue fields so chips and requests never
+    // carry another variant's site/event. Collapses to null when nothing is left.
     syncFiltersGame(state, action) {
       const game = action.payload;
       if (state.filtersGame === game) return;
-      const prev = state.filtersGame;
       state.filtersGame = game;
       const f = state.filters;
-      if (prev == null || !f) return;
+      if (!f) return;
       const next = { ...f, site: null, event: null, round: null, section: null };
       const isDefault =
         !next.player1Name && !next.player2Name && !(next.player1RatingAbove > 0) && !(next.player2RatingAbove > 0) && !next.afterDate && !next.beforeDate &&
@@ -201,6 +203,10 @@ export function selectScope(state) {
 // the next real change), so it is safe as a useSelector result.
 export function selectFilters(state) {
   return (state.ui && state.ui.filters) || null;
+}
+
+export function selectFiltersGame(state) {
+  return (state.ui && state.ui.filtersGame) || DEFAULT_FILTERS_GAME;
 }
 
 export function selectGamesPageSize(state) {

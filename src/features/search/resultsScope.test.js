@@ -115,7 +115,7 @@ describe('FilterForm Either seat checkbox', () => {
   const playerBox = (label) => screen.getByRole('combobox', { name: label });
 
   test('no seat selects; one always-enabled "Either seat" checkbox; no helper text', () => {
-    render(wrap(store(), <FilterForm initialGame={1} />));
+    render(wrap(store(), <FilterForm />));
     expect(screen.queryByRole('combobox', { name: /seat/i })).toBeNull();
     expect(screen.queryByText('Enter a player name first')).toBeNull();
     const box = screen.getByRole('checkbox', { name: 'Either seat' });
@@ -125,7 +125,7 @@ describe('FilterForm Either seat checkbox', () => {
 
   test('ticking applies both seats as 0 to the store; unticking restores 1 and 2', () => {
     const st = store();
-    render(wrap(st, <FilterForm initialGame={1} />));
+    render(wrap(st, <FilterForm />));
     fireEvent.change(playerBox('Player 1'), { target: { value: 'alice' } });
     fireEvent.blur(playerBox('Player 1'));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Either seat' }));
@@ -137,7 +137,7 @@ describe('FilterForm Either seat checkbox', () => {
   test('rehydrates ticked from applied {0,0} seats', () => {
     const st = store();
     st.dispatch(setFilters({ player1Name: 'alice', player1Seat: 0, player2Name: null, player2Seat: 0, site: null, event: null, round: null, section: null, afterDate: null, beforeDate: null, winner: 0 }));
-    render(wrap(st, <FilterForm initialGame={1} />));
+    render(wrap(st, <FilterForm />));
     expect(screen.getByRole('checkbox', { name: 'Either seat' }).checked).toBe(true);
   });
 });

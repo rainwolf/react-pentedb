@@ -59,7 +59,7 @@ export default function SearchPanel() {
 
       {tab === 'search' && (
         <>
-          <FilterForm initialGame={activeGame ?? 1} syncGame={activeGame} onVariantChange={(g) => dispatch(switchToVariant(g))} />
+          <FilterForm onVariantChange={(g) => dispatch(switchToVariant(g))} />
           <Divider sx={{ mt: 1 }} />
           <Box sx={{ px: 1, pt: 1 }}>
             <Typography variant="subtitle2">Games through here</Typography>
