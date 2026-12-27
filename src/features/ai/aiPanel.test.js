@@ -413,15 +413,18 @@ describe('AiPanel — leaving the position while a request runs', () => {
     expect(line(store)).toEqual([180, 200]);
   });
 
-  test('saving a scratch tab during a search re-keys it; the AI still answers', async () => {
+  test.each(['ai-play-toggle', 'ai-hint'])('the first save of the tab leaves the search started by %s running', async (control) => {
     const replies = holdReplies();
     const store = makeStore([180], [0], 1);
     renderWith(store, <AiPanel />);
-    await clickOn('ai-play-toggle');
+    await clickOn(control);
     await run(() => store.dispatch(markSaved({ tab: store.getState().docs.tabs[0], aid: 7 })));
-    await run(() => replies.at(-1).resolve({ moves: [200] }));
     expect(store.getState().docs.activeTabId).toBe('a:7');
-    expect(line(store)).toEqual([180, 200]);
+    expect(cancel).not.toHaveBeenCalled();
+    await run(() => replies[0].resolve({ moves: [200] }));
+    expect(requestMove).toHaveBeenCalledTimes(1);
+    if (control === 'ai-hint') expect(screen.getByTestId('ai-suggestion-chip')).toBeTruthy();
+    else expect(line(store)).toEqual([180, 200]);
     expect(screen.queryByTestId('ai-thinking')).toBeNull();
   });
 

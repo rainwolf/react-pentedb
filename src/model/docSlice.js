@@ -391,7 +391,8 @@ const selectActiveTabCursorPath = (state) => {
   return t ? t.cursorPath : null;
 };
 
-// Derived active position for the board/selectors layer. Memoized on the active tab's
+// Derived active position for the board/selectors layer. It names its tab by uid, so that a first
+// save, which changes the id, does not count as leaving the position. Memoized on the active tab's
 // identity, tree, and cursorPath so repeated calls against an unchanged position return the
 // SAME object reference — avoids react-redux's "selector returned a different result" dev
 // warning and unnecessary downstream re-renders.
@@ -399,7 +400,7 @@ export const selectActivePosition = createSelector(
   [selectActiveTab, selectActiveTabTree, selectActiveTabCursorPath],
   (t, tree, cursorPath) => {
     if (!t) return null;
-    return { tabId: t.id, game: t.game, moves: lineTo(tree, cursorPath), cursorPath };
+    return { uid: t.uid, game: t.game, moves: lineTo(tree, cursorPath), cursorPath };
   }
 );
 

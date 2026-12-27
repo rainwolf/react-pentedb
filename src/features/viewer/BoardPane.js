@@ -65,7 +65,7 @@ export default function BoardPane({ pointerCoarse } = {}) {
 
   const coarse = detectCoarse(pointerCoarse);
   const gridSize = activePos ? gridSizeForGame(activePos.game) : 19;
-  const tabId = activePos ? activePos.tabId : null;
+  const tabUid = activePos ? activePos.uid : null;
   const posKey = activePos ? `${activePos.game}:${activePos.moves.join('-')}` : '';
 
   // The displayed move list: canonical moves mapped through the current symmetry, plus the
@@ -86,10 +86,10 @@ export default function BoardPane({ pointerCoarse } = {}) {
 
   // A staged tap-confirm ghost belongs to the position it was placed on. When the active
   // position changes for ANY reason (nav buttons, keyboard, wheel, tab switch — all reflected
-  // in posKey and the tab id), discard it so Confirm can never commit it into the wrong position.
+  // in posKey and the tab's uid), discard it so Confirm can never commit it into the wrong position.
   useEffect(() => {
     setPending(null);
-  }, [posKey, tabId]);
+  }, [posKey, tabUid]);
 
   useEffect(() => () => shakeTimer.current && clearTimeout(shakeTimer.current), []);
 

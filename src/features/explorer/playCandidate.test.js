@@ -90,6 +90,16 @@ describe.each(['board disc', 'list row'])('clicking a candidate %s', (name) => {
     expect(line(store)).toEqual([180, 181]);
   });
 
+  test('plays in the now active tab after switching to one on the same line', async () => {
+    const { store, controls } = await renderCandidates();
+    await settleDebounce();
+    act(() => open(store, 'other', [180]));
+    await settleDebounce();
+    fireEvent.click(controls[name]());
+    expect(store.getState().docs.activeTabId).toBe('other');
+    expect(line(store)).toEqual([180, 200]);
+  });
+
   test('still plays when the tab id changed but the line did not, without a refetch', async () => {
     const { store, controls } = await renderCandidates();
     await settleDebounce();

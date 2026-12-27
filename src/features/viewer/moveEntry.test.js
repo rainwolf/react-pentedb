@@ -2,7 +2,7 @@
 import { describe, test, expect } from 'vitest';
 import { configureStore } from '@reduxjs/toolkit';
 
-import docsReducer, { openTab, activateTab, navPrev, selectActivePosition } from '../../model/docSlice';
+import docsReducer, { openTab, activateTab, navPrev, markSaved, selectActivePosition } from '../../model/docSlice';
 import { buildTreeFromMoves } from '../../shell/gameTab';
 import { playCells } from './moveEntry';
 
@@ -64,6 +64,14 @@ describe('playCells', () => {
     expect(store.dispatch(playCells({ cells: [200], seen }))).toBe('stale');
     expect(store.getState()).toBe(before);
     store.dispatch(activateTab('t'));
+    expect(store.dispatch(playCells({ cells: [200], seen }))).toBe('played');
+  });
+
+  test('played: the first save changed the tab id meanwhile', () => {
+    const store = makeStore([180]);
+    const seen = activePosition(store);
+    store.dispatch(markSaved({ tab: store.getState().docs.tabs[0], aid: 7 }));
+    expect(store.getState().docs.activeTabId).toBe('a:7');
     expect(store.dispatch(playCells({ cells: [200], seen }))).toBe('played');
   });
 

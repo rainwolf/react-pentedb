@@ -138,7 +138,7 @@ describe('editing', () => {
     s = reducer(s, applyMove(180));
     expect(active(s).dirty).toBe(true);
     expect(active(s).cursorPath).toEqual([0]);
-    expect(selectActivePosition({ docs: s })).toEqual({ tabId: 'g', game: 27, moves: [180], cursorPath: [0] });
+    expect(selectActivePosition({ docs: s })).toEqual({ uid: active(s).uid, game: 27, moves: [180], cursorPath: [0] });
   });
 
   test('markSaved clears the dirty flag', () => {
@@ -169,7 +169,7 @@ describe('selectActivePosition', () => {
   test('reports the tab, the game and the move line to the cursor', () => {
     let s = init();
     s = reducer(s, openTab({ id: 't', kind: 'analysis', title: 'A', game: 3, tree: linearTree(), cursorPath: [0, 0] }));
-    expect(selectActivePosition({ docs: s })).toEqual({ tabId: 't', game: 3, moves: [100, 101], cursorPath: [0, 0] });
+    expect(selectActivePosition({ docs: s })).toEqual({ uid: active(s).uid, game: 3, moves: [100, 101], cursorPath: [0, 0] });
   });
 });
 

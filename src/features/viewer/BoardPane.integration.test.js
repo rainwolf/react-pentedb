@@ -9,7 +9,7 @@ import { Provider } from 'react-redux';
 import { render, fireEvent, act, cleanup, screen } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
-import docsReducer, { openTab, selectActivePosition } from '../../model/docSlice';
+import docsReducer, { openTab, markSaved, selectActivePosition } from '../../model/docSlice';
 import uiReducer, { setRotation } from '../../app/uiSlice';
 import { createTree, addMove } from '../../model/gameTree';
 import { invSymCell, symCell, SYMMETRY_COUNT } from './boardSymmetry';
@@ -62,6 +62,13 @@ describe('BoardPane + real Board — touch tap-confirm', () => {
     tap(cell);
     return { store, tap };
   }
+
+  test('a staged stone survives the first save of its tab', () => {
+    const { store } = renderStaged(183);
+    act(() => { store.dispatch(markSaved({ tab: store.getState().docs.tabs[0], aid: 7 })); });
+    fireEvent.click(screen.getByLabelText('Confirm move'));
+    expect(selectActivePosition(store.getState()).moves).toEqual([...LINE, 183]);
+  });
 
   test('a cell that only looks empty because of the staged stone cannot be staged over a real stone', () => {
     const { store, tap } = renderStaged(183);

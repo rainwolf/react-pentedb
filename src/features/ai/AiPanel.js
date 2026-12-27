@@ -118,8 +118,8 @@ export default function AiPanel() {
 
   useEffect(() => abandonRequest, [abandonRequest]); // panel unmount
 
-  // Cursor move, tab switch or close, or a save that re-keyed the tab. Play vs AI then asks again
-  // by itself if the AI is to move in the now active position.
+  // Cursor move, tab switch or close. Play vs AI then asks again by itself if the AI is to move in
+  // the now active position.
   useEffect(() => {
     if (requestRef.current && !samePosition(activePos, requestRef.current.seen)) abandonRequest();
   }, [activePos, abandonRequest]);

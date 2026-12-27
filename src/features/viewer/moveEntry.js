@@ -10,7 +10,7 @@ import { buildBoardGame } from './boardGameFactory';
 export function samePosition(a, b) {
   if (!a || !b) return false;
   return (
-    a.tabId === b.tabId &&
+    a.uid === b.uid &&
     a.game === b.game &&
     a.moves.length === b.moves.length &&
     a.moves.every((m, i) => m === b.moves[i])
