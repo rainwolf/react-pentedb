@@ -90,33 +90,59 @@ function analysisName(row) {
   return row.name || (row.players && row.players !== '(analysis)' ? row.players : null) || 'Imported analysis';
 }
 
+function failureReason(error) {
+  if (error?.status === 401) return 'You are no longer signed in';
+  if (error?.status === 'FETCH_ERROR') return 'Could not reach the server';
+  // PARSING_ERROR: an error page instead of the JSON envelope, e.g. from the proxy.
+  const status = error?.originalStatus ?? error?.status;
+  return error?.data?.error?.message || (status ? `Server error (${status})` : 'Import failed');
+}
+const NOT_SENT = 'Not sent, you are no longer signed in';
+
 // The controller: send the valid "as games" rows in ≤200 batches, save the valid "as analysis"
-// rows one at a time, and aggregate a summary keyed by preview-row id. `deps` are the two RTK
-// Query mutation triggers (each returns an object with .unwrap()).
+// rows one at a time, and aggregate a summary keyed by preview-row id. A failed request fails its
+// own rows only; after a 401 the rest would fail the same way, so it is not sent. `deps` are the
+// two RTK Query mutation triggers (each returns an object with .unwrap()).
 export async function runImport(rows, { importGames, saveAnalysis }) {
   const valid = rows.filter((r) => r.status && r.status.ok);
   const gameRows = valid.filter((r) => r.mode === 'games');
   const analysisRows = valid.filter((r) => r.mode === 'analysis');
 
+  let signedOut = false;
   let imported = 0;
   const duplicates = [];
   const errors = [];
   for (const batch of chunk(gameRows, BATCH_SIZE)) {
-    const res = await importGames(batch.map(toGamePayload)).unwrap();
-    const out = resolveBatchOutcome(batch.map((r) => r.id), res);
-    imported += out.imported;
-    duplicates.push(...out.duplicates);
-    errors.push(...out.errors);
+    const failBatch = (message) => errors.push(...batch.map((r) => ({ id: r.id, message })));
+    if (signedOut) {
+      failBatch(NOT_SENT);
+      continue;
+    }
+    try {
+      const res = await importGames(batch.map(toGamePayload)).unwrap();
+      const out = resolveBatchOutcome(batch.map((r) => r.id), res);
+      imported += out.imported;
+      duplicates.push(...out.duplicates);
+      errors.push(...out.errors);
+    } catch (error) {
+      signedOut = error?.status === 401;
+      failBatch(failureReason(error));
+    }
   }
 
   let analysesSaved = 0;
   const analysisErrors = [];
   for (const r of analysisRows) {
+    if (signedOut) {
+      analysisErrors.push({ id: r.id, message: NOT_SENT });
+      continue;
+    }
     try {
       await saveAnalysis({ name: analysisName(r), game: r.gameId, tree: r.tree }).unwrap();
       analysesSaved += 1;
-    } catch {
-      analysisErrors.push({ id: r.id, message: 'Could not save analysis' });
+    } catch (error) {
+      signedOut = error?.status === 401;
+      analysisErrors.push({ id: r.id, message: failureReason(error) });
     }
   }
 
@@ -267,6 +293,22 @@ function StatusCell({ status }) {
       <Typography variant="caption" color="error">
         {status.reason}
       </Typography>
+    </Box>
+  );
+}
+
+function FailureList({ title, failures, labelFor }) {
+  if (failures.length === 0) return null;
+  return (
+    <Box sx={{ mt: 1 }}>
+      <Typography variant="body2" color="error">
+        {failures.length} {title}:
+      </Typography>
+      {failures.map((f) => (
+        <Typography key={f.id} variant="caption" color="error" display="block">
+          {labelFor(f.id)} — {f.message}
+        </Typography>
+      ))}
     </Box>
   );
 }
@@ -440,23 +482,8 @@ export default function ImportDialog({ open, onClose }) {
                 {summary.duplicates.length} duplicate(s) skipped: {summary.duplicates.map(labelFor).join(', ')}
               </Typography>
             )}
-            {summary.errors.length > 0 && (
-              <Box sx={{ mt: 1 }}>
-                <Typography variant="body2" color="error">
-                  {summary.errors.length} rejected:
-                </Typography>
-                {summary.errors.map((e) => (
-                  <Typography key={e.id} variant="caption" color="error" display="block">
-                    {labelFor(e.id)} — {e.message}
-                  </Typography>
-                ))}
-              </Box>
-            )}
-            {summary.analysisErrors.length > 0 && (
-              <Typography variant="body2" color="error" sx={{ mt: 1 }}>
-                {summary.analysisErrors.length} analysis save(s) failed.
-              </Typography>
-            )}
+            <FailureList title="not imported" failures={summary.errors} labelFor={labelFor} />
+            <FailureList title="not saved as analyses" failures={summary.analysisErrors} labelFor={labelFor} />
           </Box>
         )}
       </DialogContent>

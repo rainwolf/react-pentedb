@@ -35,6 +35,13 @@ export function stubServer() {
     reply(path, body, status = 200) {
       handlers.set(path, () => Promise.resolve(json(body, status)));
     },
+    // One [body, status] per request, in order; null is a dropped connection.
+    replyInTurn(path, ...answers) {
+      handlers.set(path, () => {
+        const answer = answers.shift();
+        return answer ? Promise.resolve(json(answer[0], answer[1] ?? 200)) : Promise.reject(new TypeError('Failed to fetch'));
+      });
+    },
     // Keeps requests to `path` in flight until the returned function answers them.
     hold(path) {
       let release;
