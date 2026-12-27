@@ -276,9 +276,9 @@ describe('usableCandidates — occupied cells excluded before the heat domain', 
     expect(usableCandidates(cands, occupiedCells(1, capture)).map((c) => c.move)).toEqual([181, 179, 100]);
   });
 
-  test('occupiedCells keeps a played pass on every board size', () => {
+  test('occupiedCells never counts a played pass: passing again stays a candidate', () => {
     for (const [game, n] of [[19, 19], [21, 9], [23, 13], [31, 15]]) {
-      expect(occupiedCells(game, [0, n * n, 5])).toEqual([0, n * n, 5]);
+      expect(occupiedCells(game, [0, n * n, 5])).toEqual([0, 5]);
     }
   });
 

@@ -54,6 +54,8 @@ export default function HeatOverlay({
   const span = 10 * (n + 1);
   // Normalize the win% across the shown set so the worst move reads red, the best green.
   const domain = candidateDomain(cells);
+  // A pass has no place on the board.
+  const drawn = cells.filter(({ move }) => move !== n * n);
   return (
     <svg
       data-testid="heat-overlay"
@@ -64,7 +66,7 @@ export default function HeatOverlay({
       style={{ position: 'absolute', inset: 0 }}
     >
       <g transform="translate(14.5,14.5) scale(0.95)">
-        {cells.map((cell) => {
+        {drawn.map((cell) => {
           const { move } = cell;
           const low = isLowSample(cell);
           const disp = symCell(move, rotation, n);

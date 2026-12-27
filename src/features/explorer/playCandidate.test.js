@@ -8,7 +8,10 @@ import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-libra
 import { openTab, markSaved, selectActivePosition } from '../../model/docSlice';
 import { buildTreeFromMoves } from '../../shell/gameTab';
 import { stubServer, makeStore } from '../../documents/__tests__/stubServer';
-import BoardHeatOverlay from './BoardHeatOverlay';
+import { setRotation } from '../../app/uiSlice';
+import BoardPane from '../viewer/BoardPane';
+import useKeyboardNav from '../viewer/useKeyboardNav';
+import { symCell } from '../viewer/boardSymmetry';
 import ExplorerPanel from './ExplorerPanel';
 
 const STATS_PATH = '/api/db/position-stats';
@@ -33,26 +36,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function open(store, id, moves) {
+function open(store, id, moves, game = 1) {
   const { tree, path } = buildTreeFromMoves(moves);
-  store.dispatch(openTab({ id, kind: 'scratch', title: id, game: 1, tree, cursorPath: path }));
+  store.dispatch(openTab({ id, kind: 'scratch', title: id, game, tree, cursorPath: path }));
 }
 
-async function renderCandidates() {
+function Explorer({ pointerCoarse }) {
+  useKeyboardNav();
+  return (
+    <>
+      <BoardPane pointerCoarse={pointerCoarse} />
+      <ExplorerPanel />
+    </>
+  );
+}
+
+async function renderCandidates({ moves = [180], game = 1, pointerCoarse = false } = {}) {
   const store = makeStore();
-  open(store, 't', [180]);
+  open(store, 't', moves, game);
   const { container } = render(
     <Provider store={store}>
-      <BoardHeatOverlay />
-      <ExplorerPanel />
+      <Explorer pointerCoarse={pointerCoarse} />
     </Provider>
   );
-  await waitFor(() => expect(container.querySelector('circle[data-canonical="200"]')).toBeTruthy());
+  await waitFor(() => expect(screen.queryAllByTestId(/^stats-row-/)).not.toHaveLength(0));
+  const disc = (cell) => container.querySelector(`circle[data-canonical="${cell}"]`);
   const controls = {
-    'board disc': () => container.querySelector('circle[data-canonical="200"]'),
+    'board disc': () => disc(200),
     'list row': () => screen.getByTestId('stats-row-200'),
   };
-  return { store, controls };
+  const boardCell = (cell) => [...container.querySelectorAll('rect[id]')].find((r) => r.id === `"${cell}"`);
+  const hasStone = (cell) => !!boardCell(cell).closest('g').querySelector('circle[filter="url(#shadow)"]');
+  return { store, controls, container, disc, boardCell, hasStone };
 }
 
 const line = (store) => selectActivePosition(store.getState()).moves;
@@ -85,5 +100,28 @@ describe.each(['board disc', 'list row'])('clicking a candidate %s', (name) => {
     expect(server.count(STATS_PATH)).toBe(1);
     fireEvent.click(controls[name]());
     expect(line(store)).toEqual([180, 200]);
+  });
+});
+
+describe('a pass among the candidates', () => {
+  test.each([
+    ['Go 19x19', 19, 19, [60]],
+    ['Go 9x9', 21, 9, [40]],
+    ['Go 13x13', 23, 13, [84]],
+    ['Renju', 31, 15, [112]],
+    ['Go, after a pass', 19, 19, [60, 361]],
+  ])('%s: is listed as PASS, has no disc, and plays from the list', async (_, game, n, moves) => {
+    const pass = n * n;
+    server.reply(STATS_PATH, {
+      ...STATS,
+      nextMoves: [{ move: pass, games: 12, wins: 6, winPct: 50 }, { move: 2, games: 10, wins: 6, winPct: 60 }],
+    });
+    const { store, container, disc } = await renderCandidates({ game, moves });
+    const row = screen.getByTestId(`stats-row-${pass}`);
+    expect(row.textContent).toMatch(/^PASS/);
+    expect(disc(2)).toBeTruthy();
+    expect(container.querySelectorAll('[data-testid="heat-overlay"] circle')).toHaveLength(1);
+    fireEvent.click(row);
+    expect(line(store)).toEqual([...moves, pass]);
   });
 });
