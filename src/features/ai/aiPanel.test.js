@@ -219,6 +219,17 @@ describe('AiPanel — error discipline', () => {
 // Play vs AI
 // ===================================================================================
 describe('AiPanel — play vs AI', () => {
+  // The variants the engine supports; the board draws player 1 white in all of them.
+  test.each([1, 2, 3, 4, 11, 12, 13, 14, 15, 16, 25, 26])('game %i: the first player is white', async (game) => {
+    requestMove.mockReturnValue(new Promise(() => {}));
+    renderWith(makeStore([180, 181], [0, 0], game), <AiPanel />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('ai-play-toggle'));
+    });
+    expect(screen.getByTestId('ai-color-first').textContent).toBe('First (White)');
+    expect(screen.getByTestId('ai-color-second').textContent).toBe('Second (Black)');
+  });
+
   test('answers when it is the AI\'s turn and appends the reply into the tree', async () => {
     requestMove.mockResolvedValue({ moves: [200] });
     const store = makeStore([180], [0], 1); // after 1 move it is player 2's turn

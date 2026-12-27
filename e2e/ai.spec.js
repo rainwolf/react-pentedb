@@ -66,7 +66,7 @@ test.describe('ai', () => {
     await setLevel1(page);
     await page.getByTestId('ai-opening-book').check();
 
-    // AI plays first (Black): toggle play on, then choose "First" so the engine opens.
+    // AI plays first (White): toggle play on, then choose "First" so the engine opens.
     await page.getByTestId('ai-play-toggle').check();
     await page.getByTestId('ai-color-first').click();
     await expect.poll(() => activeMovesLen(page), { timeout: 45_000 }).toBe(1); // AI opening (turn 1)

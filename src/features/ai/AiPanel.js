@@ -33,6 +33,7 @@ import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 
 import { selectActivePosition } from '../../model/docSlice';
 import { variantKey, gridSizeForGame } from '../../board/boardGeometry';
+import { stoneColor } from '../../board/stoneColor';
 import { moveLabel } from '../explorer/StatsRows';
 import { buildBoardGame } from '../viewer/boardGameFactory';
 import { playCells, samePosition } from '../viewer/moveEntry';
@@ -64,6 +65,8 @@ function prettyVariant(game) {
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join('-');
 }
+
+const colorName = (game, player) => (stoneColor(game, player) === 'white' ? 'White' : 'Black');
 
 export default function AiPanel() {
   const dispatch = useDispatch();
@@ -335,10 +338,10 @@ export default function AiPanel() {
             data-testid="ai-color"
           >
             <ToggleButton value={1} data-testid="ai-color-first">
-              First (Black)
+              First ({colorName(game, 1)})
             </ToggleButton>
             <ToggleButton value={2} data-testid="ai-color-second">
-              Second (White)
+              Second ({colorName(game, 2)})
             </ToggleButton>
           </ToggleButtonGroup>
         </Box>

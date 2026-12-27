@@ -414,3 +414,25 @@ describe('capture counter', () => {
     expect(screen.getByTestId('captures-2').textContent).toBe('0');
   });
 });
+
+describe('GameHeaderBar — stone colours match the board', () => {
+  const WHITE = 'rgb(250, 250, 250)';
+  const BLACK = 'rgb(17, 17, 17)';
+  const dotColor = (player) =>
+    window.getComputedStyle(screen.getByTitle(`Player ${player} captures`).firstChild).backgroundColor;
+
+  // moves: the line up to the position; first / second: the capture dots of players 1 and 2.
+  test.each([
+    ['Pente', 1, [180], 'Black to move', WHITE, BLACK],
+    ['Pente', 1, [180, 181], 'White to move', WHITE, BLACK],
+    ['Go', 19, [], 'Black to move', BLACK, WHITE],
+    ['Go', 19, [60], 'White to move', BLACK, WHITE],
+    ['Speed Go 9x9', 22, [], 'Black to move', BLACK, WHITE],
+    ['Renju', 31, [112], 'White to move', WHITE, BLACK],
+  ])('%s (game %i) after %j: %s', (_, game, moves, toMove, first, second) => {
+    renderWith(makeStore(moves, moves.map(() => 0), game), <GameHeaderBar />);
+    expect(screen.getByTestId('to-move').textContent).toBe(toMove);
+    expect(dotColor(1)).toBe(first);
+    expect(dotColor(2)).toBe(second);
+  });
+});

@@ -5,10 +5,10 @@ import { useSelector } from 'react-redux';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { selectActivePosition } from '../../model/docSlice';
+import { stoneColor } from '../../board/stoneColor';
 import { buildBoardGame, capturesByColor } from './boardGameFactory';
 import ExportMenu from '../exchange/ExportMenu';
 
-// colour 1 renders as the white stone, colour 2 as black (Board's player_colors order).
 function StoneDot({ color }) {
   return (
     <Box
@@ -17,7 +17,7 @@ function StoneDot({ color }) {
         width: 12,
         height: 12,
         borderRadius: '50%',
-        bgcolor: color === 1 ? '#fafafa' : '#111',
+        bgcolor: color === 'white' ? '#fafafa' : '#111',
         border: '1px solid #888',
         flexShrink: 0,
       }}
@@ -38,7 +38,8 @@ export default function GameHeaderBar() {
 
   if (!activeTab) return null;
   const caps = capturesByColor(game);
-  const toMove = game ? game.currentColor() : 1;
+  const colorOf = (stone) => stoneColor(activeTab.game, stone);
+  const toMove = colorOf(game ? game.currentColor() : 1);
 
   return (
     <Box
@@ -56,19 +57,19 @@ export default function GameHeaderBar() {
         {activeTab.title || 'Untitled'}
       </Typography>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }} title="Player 1 captures">
-        <StoneDot color={1} />
+        <StoneDot color={colorOf(1)} />
         <Typography variant="body2" data-testid="captures-1">
           {caps[1]}
         </Typography>
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }} title="Player 2 captures">
-        <StoneDot color={2} />
+        <StoneDot color={colorOf(2)} />
         <Typography variant="body2" data-testid="captures-2">
           {caps[2]}
         </Typography>
       </Box>
       <Typography variant="caption" color="text.secondary" data-testid="to-move" noWrap>
-        {toMove === 1 ? 'White to move' : 'Black to move'}
+        {toMove === 'white' ? 'White to move' : 'Black to move'}
       </Typography>
       <ExportMenu />
     </Box>
