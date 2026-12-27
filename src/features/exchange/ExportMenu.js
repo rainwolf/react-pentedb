@@ -20,6 +20,7 @@ import MenuItem from '@mui/material/MenuItem';
 import { mainline } from '../../model/gameTree';
 import { exportAnalysisSgf, exportGameSgf } from '../../export/sgf';
 import { exportGamePgn } from '../../export/pgn';
+import { recordFromServer } from '../../export/gameRecord';
 import useDocument from '../../documents/useDocument';
 import { documentRefOfTab } from '../../documents/documentRef';
 
@@ -72,10 +73,11 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
   // the tab itself carries just title/game. For 'analysis'/'scratch' there's no such header at
   // all, so a minimal {game} stands in — the codecs already default every other field.
   const fetchedHeader = response ? response.header : null;
-  const header = fetchedHeader || { game: activeTab.game };
+  const record = fetchedHeader ? recordFromServer(fetchedHeader) : { game: activeTab.game };
   const dataReady = !isGame || Boolean(fetchedHeader);
   const filenameBase = activeTab.title || 'export';
-  const dateStr = (isGame && fetchedHeader && fetchedHeader.date) || todayIso();
+  // playDate is ISO UTC, so its first ten characters are the date the record carries.
+  const dateStr = fetchedHeader?.playDate?.slice(0, 10) || todayIso();
 
   const runExport = (ext, content) => {
     downloadText(exportFilename(filenameBase, dateStr, ext), content);
@@ -87,8 +89,8 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
       'sgf',
       exportAnalysisSgf({ name: activeTab.title, game: activeTab.game, tree: activeTab.tree })
     );
-  const handleGameSgf = () => runExport('sgf', exportGameSgf(header, mainline(activeTab.tree)));
-  const handlePgn = () => runExport('pgn', exportGamePgn(header, mainline(activeTab.tree)));
+  const handleGameSgf = () => runExport('sgf', exportGameSgf(record, mainline(activeTab.tree)));
+  const handlePgn = () => runExport('pgn', exportGamePgn(record, mainline(activeTab.tree)));
 
   return (
     <>

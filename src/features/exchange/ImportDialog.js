@@ -33,6 +33,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 
 import { parseSgf, getGameId } from '../../export/sgf';
 import { parsePgn } from '../../export/pgn';
+import { recordToServer } from '../../export/gameRecord';
 import { createTree, addMove, mainline, fromWire, toWire } from '../../model/gameTree';
 import { gridSizeForGame, variantKey, centerCell, firstMoveMustBeCenter } from '../../board/boardGeometry';
 import { useImportGamesMutation, useSaveAnalysisMutation } from '../../app/api';
@@ -71,33 +72,9 @@ export function validateMoves(gameId, moves) {
   return { ok: true };
 }
 
-// canonical result -> wire winner int (0 = draw / none).
-export function resultToWinner(result) {
-  if (result === 'player1') return 1;
-  if (result === 'player2') return 2;
-  return 0;
-}
-
-function nameOf(player) {
-  return player && player.name != null ? player.name : null;
-}
-
-// A preview row -> the wire game object the import endpoint expects (players are plain name
-// strings; unset header fields are explicit null, never omitted).
+// A preview row -> the wire game object the import endpoint expects.
 export function toGamePayload(row) {
-  const h = row.header || {};
-  return {
-    game: row.gameId,
-    player1: nameOf(h.player1),
-    player2: nameOf(h.player2),
-    winner: resultToWinner(h.result),
-    site: h.site == null ? null : h.site,
-    event: h.event == null ? null : h.event,
-    round: h.round == null ? null : h.round,
-    section: h.section == null ? null : h.section,
-    playDate: h.date == null ? null : h.date,
-    moves: row.moves,
-  };
+  return recordToServer(row.header || {}, row.gameId, row.moves);
 }
 
 // Map one batch's response back onto the rows it was built from: duplicate/error indices are

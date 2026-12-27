@@ -17,8 +17,8 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import docsReducer, { openTab } from '../../model/docSlice';
 import { createTree, addMove, mainline } from '../../model/gameTree';
-import { exportAnalysisSgf, exportGameSgf } from '../../export/sgf';
-import { exportGamePgn } from '../../export/pgn';
+import { exportAnalysisSgf, parseSgf } from '../../export/sgf';
+import { exportGamePgn, parsePgn } from '../../export/pgn';
 
 const apiMock = vi.hoisted(() => ({
   useGameQuery: vi.fn(() => ({ data: undefined, isLoading: true })),
@@ -170,17 +170,17 @@ describe('ExportMenu — analysis tab', () => {
 describe('ExportMenu — game tab', () => {
   const header = {
     gid: 1,
+    source: 'archive',
     game: 1,
+    player1: { name: 'Alice', rating: 1900, nameColor: 0, crown: 0 },
+    player2: { name: 'Bob', rating: 1850, nameColor: 0, crown: 0 },
+    winner: 1,
     site: 'pente.org',
     event: 'Ladder',
     round: '3',
     section: null,
-    date: '2025-06-01',
-    player1: { name: 'Alice', rating: 1900 },
-    player2: { name: 'Bob', rating: 1850 },
-    result: 'player1',
-    rated: true,
-    timeControl: '1d',
+    playDate: '2025-06-01T23:30:00Z',
+    moveCount: 3,
   };
 
   function gameStore() {
@@ -196,31 +196,59 @@ describe('ExportMenu — game tab', () => {
     });
   }
 
-  test('"SGF (game)" downloads a Blob equal to exportGameSgf output using the fetched header', async () => {
+  test('"SGF (game)" carries the server header\'s players, result and date, and is named after that date', async () => {
     apiMock.useGameQuery.mockReturnValue({ data: { header, moves: [180, 200, 220] }, isLoading: false });
-    const store = gameStore();
-    const tab = store.getState().docs.tabs[0];
-    renderWith(store, <ExportMenu />);
+    renderWith(gameStore(), <ExportMenu />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'SGF (game)' }));
 
-    const text = await capturedBlob.text();
-    expect(text).toBe(exportGameSgf(header, mainline(tab.tree)));
-    expect(capturedAnchor.download).toMatch(/^Alice_vs_Bob-2025-06-01\.sgf$/);
+    const { header: read, moves } = parseSgf(await capturedBlob.text());
+    expect(read).toMatchObject({
+      game: 1,
+      player1: { name: 'Alice', rating: 1900 },
+      player2: { name: 'Bob', rating: 1850 },
+      site: 'pente.org',
+      event: 'Ladder',
+      round: '3',
+      result: 'player1',
+      date: '06/01/2025',
+    });
+    expect(moves).toEqual([180, 200, 220]);
+    expect(capturedAnchor.download).toBe('Alice_vs_Bob-2025-06-01.sgf');
   });
 
-  test('"PGN" on a game tab uses the fetched header and the mainline moves', async () => {
+  test('"PGN" carries the server header\'s players, result and date, and is named after that date', async () => {
     apiMock.useGameQuery.mockReturnValue({ data: { header, moves: [180, 200, 220] }, isLoading: false });
-    const store = gameStore();
-    const tab = store.getState().docs.tabs[0];
-    renderWith(store, <ExportMenu />);
+    renderWith(gameStore(), <ExportMenu />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'PGN' }));
 
-    const text = await capturedBlob.text();
-    expect(text).toBe(exportGamePgn(header, mainline(tab.tree)));
+    const [{ header: read, moves }] = parsePgn(await capturedBlob.text());
+    expect(read).toMatchObject({
+      game: 1,
+      player1: { name: 'Alice', rating: 1900 },
+      player2: { name: 'Bob', rating: 1850 },
+      site: 'pente.org',
+      event: 'Ladder',
+      round: '3',
+      result: 'player1',
+      date: '06/01/2025',
+    });
+    expect(moves).toEqual([180, 200, 220]);
+    expect(capturedAnchor.download).toBe('Alice_vs_Bob-2025-06-01.pgn');
+  });
+
+  test('a game without a date is named after today', () => {
+    apiMock.useGameQuery.mockReturnValue({ data: { header: { ...header, playDate: null }, moves: [180] }, isLoading: false });
+    renderWith(gameStore(), <ExportMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'PGN' }));
+
+    const today = new Date().toISOString().slice(0, 10);
+    expect(capturedAnchor.download).toBe(`Alice_vs_Bob-${today}.pgn`);
   });
 
   test('"SGF (game)" and "PGN" are disabled until the header has loaded', () => {

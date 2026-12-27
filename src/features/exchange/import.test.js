@@ -32,7 +32,6 @@ import ImportDialog, {
   centerCell,
   firstMoveMustBeCenter,
   validateMoves,
-  resultToWinner,
   toGamePayload,
   resolveBatchOutcome,
   runImport,
@@ -143,14 +142,18 @@ describe('validateMoves — center-first + range', () => {
 });
 
 // ===================================================================================
-// toGamePayload / resultToWinner — the wire games-array shape
+// toGamePayload — a preview row becomes the wire game (conversions: gameRecord.test.js)
 // ===================================================================================
 describe('toGamePayload builds the import wire shape', () => {
-  test('winner is derived from the canonical result', () => {
-    expect(resultToWinner('player1')).toBe(1);
-    expect(resultToWinner('player2')).toBe(2);
-    expect(resultToWinner('draw')).toBe(0);
-    expect(resultToWinner(undefined)).toBe(0);
+  test('a dated, drawn PGN game sends winner 3 and an ISO date', () => {
+    const [row] = parseImportText(
+      'draw.pgn',
+      exportGamePgn(
+        { game: 1, player1: { name: 'Alice' }, player2: { name: 'Bob' }, result: 'draw', date: '07/18/2026' },
+        [CENTER, 199]
+      )
+    );
+    expect(toGamePayload(row)).toMatchObject({ winner: 3, playDate: '2026-07-18T12:00:00Z' });
   });
 
   test('players are plain name strings; unset header fields are null', () => {
