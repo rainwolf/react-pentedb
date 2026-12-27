@@ -41,6 +41,7 @@ describe('playCells', () => {
     ['an occupied cell', PENTE, [180], [180]],
     ['a cell whose stone the next move would capture', PENTE, BEFORE_CAPTURE, [181]],
     ['a cell past the pass', GO_9X9, [40], [82]],
+    ['a pass in a variant that has none', PENTE, [180], [361]],
     ['an empty cell after two passes, when only stones can be marked dead', GO_9X9, [40, 81, 81], [41]],
     ['a negative cell', PENTE, [180], [-1]],
     ['a string cell', PENTE, [180], ['200']],

@@ -16,6 +16,7 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import { exportGamePgn } from '../../export/pgn';
 import { exportAnalysisSgf } from '../../export/sgf';
+import { createTree, addMove } from '../../model/gameTree';
 
 const apiMock = vi.hoisted(() => ({
   useImportGamesMutation: vi.fn(),
@@ -133,6 +134,32 @@ describe('validateMoves — center-first + range', () => {
 
   test('an out-of-range cell is invalid', () => {
     expect(validateMoves(1, [CENTER, 99999]).ok).toBe(false);
+  });
+
+  test('after two passes in Go only stones can follow', () => {
+    expect(validateMoves(19, [60, 361, 361, 60])).toEqual({ ok: true });
+    const v = validateMoves(19, [60, 361, 361, 5]);
+    expect(v.ok).toBe(false);
+    expect(v.reason).toMatch(/move 4 .*two passes/i);
+  });
+
+  test('a file with an empty cell after two passes is an invalid row, also in a variation', () => {
+    const line = [60, 361, 361, 5];
+    const tree = (...lines) =>
+      lines.reduce((t, moves) => {
+        let path = [];
+        return moves.reduce((acc, m) => {
+          const res = addMove(acc, path, m);
+          path = res.path;
+          return res.tree;
+        }, t);
+      }, createTree());
+    const row = (...lines) =>
+      parseImportText('a.sgf', exportAnalysisSgf({ name: 'A', game: 19, tree: tree(...lines) }))[0];
+    expect(row([60, 361, 361, 60], [60, 72]).status).toEqual({ ok: true });
+    expect(row(line).status.ok).toBe(false);
+    expect(row([60, 72], line).status.ok).toBe(false);
+    expect(parseImportText('g.pgn', exportGamePgn({ game: 19 }, line))[0].status.ok).toBe(false);
   });
 
   test('go/swap variants do not force a centre opener', () => {

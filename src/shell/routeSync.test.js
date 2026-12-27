@@ -125,6 +125,7 @@ describe('parseRoute', () => {
     ['/p/5', { type: 'position', game: 5, cells: [] }],
     ['/p/1/180-360', { type: 'position', game: 1, cells: [180, 360] }],
     ['/p/19/3-361', { type: 'position', game: 19, cells: [3, 361] }], // a pass
+    ['/p/19/3-361-361-3', { type: 'position', game: 19, cells: [3, 361, 361, 3] }], // 3 marked dead
     ['/p/21/40-81', { type: 'position', game: 21, cells: [40, 81] }],
     ['/p/23/84-169', { type: 'position', game: 23, cells: [84, 169] }],
     ['/p/31/112-225', { type: 'position', game: 31, cells: [112, 225] }],
@@ -134,7 +135,7 @@ describe('parseRoute', () => {
 
   test.each(['/g/0', '/g/abc', '/g/1.5', '/w/-1', '/a/', '/p', '/p/999', '/p/999/180', '/p/33/180', '/p/abc', '/p/0/180', '/p/1/abc-199', '/p/1/180-', '/x/1',
     '/p/1/180-362', '/p/1/180-999', '/p/19/362', '/p/21/82', '/p/23/170', '/p/31/112-226',
-    '/p/1/180-361'])(
+    '/p/1/180-361', '/p/19/361-361-5'])(
     '%s is invalid',
     (pathname) => {
       expect(parseRoute(pathname)).toEqual({ type: 'invalid' });

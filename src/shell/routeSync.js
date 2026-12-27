@@ -6,7 +6,8 @@
 // URL follows it. When neither changed nothing happens, which is what keeps the URL of a document
 // that is still loading, that failed to load, or whose last tab was closed.
 import { lineTo } from '../model/gameTree';
-import { forcedOpening, gridSizeForGame, variantKey } from '../board/boardGeometry';
+import { forcedOpening } from '../board/boardGeometry';
+import { firstUnplayable } from '../board/playable';
 import { documentRefOfTab, documentTabId } from '../documents/documentRef';
 import { buildTreeFromMoves } from './gameTab';
 
@@ -28,20 +29,14 @@ const SEGMENT_OF_KIND = { archive: 'g', personal: 'w', analysis: 'a' };
 const KIND_OF_SEGMENT = { g: 'archive', w: 'personal', a: 'analysis' };
 const INVALID = { type: 'invalid' };
 
-// A cell of the game's board, or a pass (gridSize squared) in the variants that have one: elsewhere
-// the board cannot draw it.
-export function isPlayable(game, cell) {
-  const pass = gridSizeForGame(game) ** 2;
-  return cell < pass || (cell === pass && ['go', 'renju'].includes(variantKey(game)));
-}
-
 function parsePosition(gameSegment, movesSegment) {
   const game = Number(gameSegment);
   if (!Number.isInteger(game) || !isKnownGame(game)) return INVALID;
   if (!movesSegment) return { type: 'position', game, cells: [] };
   const cells = movesSegment.split('-');
-  const valid = cells.every((cell) => /^\d+$/.test(cell) && isPlayable(game, Number(cell)));
-  return valid ? { type: 'position', game, cells: cells.map(Number) } : INVALID;
+  if (!cells.every((cell) => /^\d+$/.test(cell))) return INVALID;
+  const line = cells.map(Number);
+  return firstUnplayable(game, line) === -1 ? { type: 'position', game, cells: line } : INVALID;
 }
 
 // pathname -> {type: 'root'} | {type: 'document', ref} | {type: 'position', game, cells} |

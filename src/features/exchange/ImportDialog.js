@@ -13,8 +13,8 @@
 // record (PGN, or a linear SGF game) can still be saved as an analysis (its tree is the linear
 // spine); an analysis-kind SGF saved "as games" contributes its mainline as the game's moves.
 //
-// CLIENT VALIDATION IS ADVISORY. We flag the two failures we can detect without replaying
-// captures — an empty/out-of-range line and an off-centre opener (the backend's F2 rejection).
+// CLIENT VALIDATION IS ADVISORY. We flag an empty line, a line our board cannot replay
+// (board/playable.js) and an off-centre opener (the backend's F2 rejection).
 // The server stays authoritative: anything it rejects on replay comes back in the summary's
 // per-row errors, so a row that previewed "ok" can still land in the error list.
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -36,7 +36,7 @@ import { parsePgn } from '../../export/pgn';
 import { recordToServer } from '../../export/gameRecord';
 import { createTree, addMove, mainline, fromWire, toWire } from '../../model/gameTree';
 import { variantKey, centerCell, firstMoveMustBeCenter } from '../../board/boardGeometry';
-import { isPlayable } from '../../shell/routeSync';
+import { isPlayable, firstUnplayable } from '../../board/playable';
 import { useImportGamesMutation, useSaveAnalysisMutation } from '../../app/api';
 
 // ------------------------------------------------------------------------------------------
@@ -56,15 +56,20 @@ export function chunk(arr, size) {
 // backend's firstMoveCanBeOffCenter); re-exported for existing importers.
 export { centerCell, firstMoveMustBeCenter };
 
+// The first move the board cannot replay, as {number, where}, or null.
+function unplayableMove(gameId, moves) {
+  const i = firstUnplayable(gameId, moves);
+  if (i === -1) return null;
+  return { number: i + 1, where: isPlayable(gameId, moves[i]) ? 'on an empty point after two passes' : 'off the board' };
+}
+
 // Advisory pre-validation of a linear move line: non-empty, playable cells, centre opener when the
 // variant requires it. Returns { ok, reason? }.
 export function validateMoves(gameId, moves) {
   if (!Number.isInteger(gameId)) return { ok: false, reason: 'Unknown or unsupported variant' };
   if (!Array.isArray(moves) || moves.length === 0) return { ok: false, reason: 'No moves to import' };
-  for (let i = 0; i < moves.length; i++) {
-    const m = moves[i];
-    if (!Number.isInteger(m) || m < 0 || !isPlayable(gameId, m)) return { ok: false, reason: `Move ${i + 1} is off the board` };
-  }
+  const bad = unplayableMove(gameId, moves);
+  if (bad) return { ok: false, reason: `Move ${bad.number} is ${bad.where}` };
   if (firstMoveMustBeCenter(gameId) && moves[0] !== centerCell(gameId)) {
     return { ok: false, reason: 'First move must be the board centre' };
   }
@@ -168,8 +173,12 @@ function playersLabel(header) {
 // validateMoves for a whole analysis: the board has to draw its side variations too.
 function validateAnalysis(gameId, tree) {
   const status = validateMoves(gameId, mainline(tree));
-  const playable = (node) => node.kids.every((kid) => isPlayable(gameId, kid.m) && playable(kid));
-  if (status.ok && !playable(tree.root)) return { ok: false, reason: 'A variation has a move off the board' };
+  if (!status.ok) return status;
+  const lines = (node, line) => (node.kids.length ? node.kids.flatMap((kid) => lines(kid, [...line, kid.m])) : [line]);
+  for (const line of lines(tree.root, [])) {
+    const bad = unplayableMove(gameId, line);
+    if (bad) return { ok: false, reason: `A variation has a move ${bad.where}` };
+  }
   return status;
 }
 
