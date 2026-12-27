@@ -134,16 +134,20 @@ describe('AccessGate', () => {
     renderApp(store);
     expect(await screen.findByTestId('app-stub')).toBeTruthy();
     status = 500;
-    const before = urls().length;
-    await act(async () => {
-      store.dispatch(api.endpoints.ping.initiate(undefined, { forceRefetch: true }));
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
-    });
-    expect(urls().length - before).toBe(1);
+    const settle = () => act(() => new Promise((resolve) => { setTimeout(resolve, 150); }));
+    act(() => { store.dispatch(api.endpoints.ping.initiate(undefined, { forceRefetch: true })); });
+    await settle();
+    const asked = urls().length;
+    await settle();
+    expect(urls().length).toBe(asked);
     expect(screen.getByRole('button', { name: /retry/i })).toBeTruthy();
 
-    status = 200;
+    let answer;
+    fetchMock.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    await waitFor(() => expect(answer).toBeTruthy());
+    expect(screen.queryByTestId('app-stub')).toBeNull(); // not before the check has answered
+    await act(async () => answer(json({ ok: true, auth: 'alice', dbAccess: true })));
     expect(await screen.findByTestId('app-stub')).toBeTruthy();
   });
 

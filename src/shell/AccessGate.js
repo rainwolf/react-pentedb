@@ -26,11 +26,14 @@ function GateCard({ children }) {
 }
 
 export default function AccessGate() {
-  const { data, isLoading, isError, refetch } = usePingQuery();
+  // `error` and not `isError`: it stays set while the check is repeated, `isError` and the earlier
+  // `data` would let the app back in before the answer. Mounting the app or this gate asks again, so
+  // with a failing check the two would replace each other without end.
+  const { data, isLoading, error, refetch } = usePingQuery();
   const [mode, toggleTheme] = useThemeModeContext();
   useUnloadRecovery();
 
-  if (!isLoading && !isError && hasDbAccess(data)) return <Outlet />;
+  if (!isLoading && !error && hasDbAccess(data)) return <Outlet />;
 
   const authName = data?.auth ?? null;
   let body;
@@ -40,7 +43,7 @@ export default function AccessGate() {
         <CircularProgress />
       </Box>
     );
-  } else if (isError) {
+  } else if (error) {
     body = (
       <>
         <Typography variant="h6" gutterBottom>

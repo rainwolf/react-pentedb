@@ -16,9 +16,7 @@ import { loginUrl } from './access';
 // (non-SPA) /gameServer/logout endpoint, then refetches ping so the UI drops back to the
 // login link — RTK Query's cache, not local state, is the source of truth throughout.
 export default function UserMenu() {
-  // AccessGate asks; this only reads. Were it to ask on mount too, a failed check would never settle:
-  // the gate mounts this menu, whose request brings the Workbench back until it fails again.
-  const { data, refetch } = usePingQuery(undefined, { refetchOnMountOrArgChange: false });
+  const { data, refetch } = usePingQuery();
   const [anchorEl, setAnchorEl] = useState(null);
   const authName = data?.auth ?? null;
 
