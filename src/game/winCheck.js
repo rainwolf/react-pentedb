@@ -78,10 +78,11 @@ function captureLeadWinner(captures, threshold) {
   return p1 > p2 ? 1 : 2;
 }
 
-// Can the five `run` (cells of colour p) lose a stone to a capture on the next move? Mirrors
-// OPenteState.isGameOver, including its edge test: a cell is rejected only when it jumps between
+// Can the five `run` (cells of colour p) lose a stone to a capture on the next move? `threes` says
+// whether the variant also captures three stones. Mirrors isGameOver of OPenteState and, without
+// threes, BoatPenteState, including its edge test: a cell is rejected only when it jumps between
 // the two edge columns relative to the run's stone, or leaves the board at the top or bottom.
-function runIsBreakable(at, size, run, p) {
+function runIsBreakable(at, size, run, p, threes) {
   const op = 3 - p;
   const steps = [1, size - 1, size, size + 1];
   const valid = (c, from) => {
@@ -99,6 +100,7 @@ function runIsBreakable(at, size, run, p) {
     const far = cell + 2 * d;
     if (!valid(far, cell)) return false;
     if (open(at(back), at(far))) return true; // pair: cell, near
+    if (!threes) return false;
     const far3 = cell + 3 * d;
     if (at(far) === p && valid(far3, cell) && open(at(back), at(far3))) return true; // three, from its end
     const back2 = cell - 2 * d;
@@ -106,9 +108,9 @@ function runIsBreakable(at, size, run, p) {
   })));
 }
 
-// O-Pente: a five wins only when it cannot be broken by a capture, or when it is still there on
-// its owner's next turn. The side to move takes precedence, as on the server.
-function oPenteRowWinner(game, size) {
+// O-Pente and Boat-Pente: a five wins only when it cannot be broken by a capture, or when it is
+// still there on its owner's next turn. The side to move takes precedence, as on the server.
+function unbreakableRowWinner(game, size, threes) {
   const at = (c) => game.getPosition(c);
   const toMove = 1 + (game.moves.length % 2);
   let winner = 0;
@@ -123,7 +125,7 @@ function oPenteRowWinner(game, size) {
         for (let k = 0; inside(k) && at(cellAt(k)) === p; k++) run.push(cellAt(k));
         if (run.length < 5) continue;
         if (p === toMove) return p;
-        if (!runIsBreakable(at, size, run, p)) winner = p;
+        if (!runIsBreakable(at, size, run, p, threes)) winner = p;
       }
     }
   }
@@ -149,8 +151,8 @@ export function evaluateGame(gameId, moves) {
   const key = variantKey(gameId);
 
   // 1. n-in-a-row.
-  const rowWin = key === 'o-pente'
-    ? oPenteRowWinner(game, size)
+  const rowWin = key === 'o-pente' || key === 'boat-pente'
+    ? unbreakableRowWinner(game, size, key === 'o-pente')
     : rowWinner(game.abstractBoard, size, winLength(gameId));
   if (rowWin) return { over: true, winner: rowWin, reason: 'row' };
 

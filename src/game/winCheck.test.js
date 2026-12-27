@@ -109,19 +109,24 @@ describe('evaluateGame — Connect6 needs six (ids 13/14)', () => {
   });
 });
 
-// Lines checked against the server's Java rules (SimplePoofPenteState / OPenteState).
-describe('evaluateGame — O-Pente (id 25) five in a row', () => {
-  const five = [cell(5, 5), cell(6, 5), cell(7, 5), cell(8, 5), cell(9, 5)];
+// Lines checked against the server's Java rules (SimplePoofPenteState / OPenteState / BoatPenteState).
+const five = [cell(5, 5), cell(6, 5), cell(7, 5), cell(8, 5), cell(9, 5)];
+// (7,6) hangs under the five; P2 at (7,7) can capture the pair (7,5),(7,6) from (7,4).
+const breakable = [
+  five[0], cell(7, 7), five[1], cell(0, 18), five[2], cell(3, 18), cell(7, 6), cell(6, 18),
+  five[3], cell(9, 18), five[4],
+];
+// (7,6) and (7,7) hang under the five; only a three-stone capture from (7,4) takes (7,5).
+const breakableByThree = [
+  five[0], cell(7, 8), five[1], cell(0, 18), five[2], cell(3, 18), cell(7, 6), cell(6, 18),
+  cell(7, 7), cell(9, 18), five[3], cell(12, 18), five[4],
+];
 
+describe('evaluateGame — O-Pente (id 25) five in a row', () => {
   test('an unbreakable five wins at once', () => {
     expect(evaluateGame(25, p1Line(five).slice(0, 9))).toEqual({ over: true, winner: 1, reason: 'row' });
   });
 
-  // (7,6) hangs under the five; P2 at (7,7) can capture the pair (7,5),(7,6) from (7,4).
-  const breakable = [
-    five[0], cell(7, 7), five[1], cell(0, 18), five[2], cell(3, 18), cell(7, 6), cell(6, 18),
-    five[3], cell(9, 18), five[4],
-  ];
   test('a five the opponent can still break by capture is not over', () => {
     expect(evaluateGame(25, breakable)).toEqual({ over: false, winner: 0, reason: null });
   });
@@ -137,11 +142,26 @@ describe('evaluateGame — O-Pente (id 25) five in a row', () => {
   });
 
   test('a five breakable only through a three-stone capture is not over', () => {
-    const line = [
-      five[0], cell(7, 8), five[1], cell(0, 18), five[2], cell(3, 18), cell(7, 6), cell(6, 18),
-      cell(7, 7), cell(9, 18), five[3], cell(12, 18), five[4],
-    ];
-    expect(evaluateGame(25, line)).toEqual({ over: false, winner: 0, reason: null });
+    expect(evaluateGame(25, breakableByThree)).toEqual({ over: false, winner: 0, reason: null });
+  });
+});
+
+describe.each([15, 16])('evaluateGame — Boat-Pente (id %i) five in a row', (id) => {
+  const notOver = { over: false, winner: 0, reason: null };
+  const won = { over: true, winner: 1, reason: 'row' };
+
+  test.each([
+    ['an unbreakable five wins at once', p1Line(five).slice(0, 9), won],
+    ['a five the opponent can still break by capture is not over', breakable, notOver],
+    ['the same five wins once the opponent has not broken it', [...breakable, cell(12, 18)], won],
+    ['and is gone when the opponent does break it', [...breakable, cell(7, 4)], notOver],
+    ['a five breakable only through a three-stone capture wins: Boat captures pairs only', breakableByThree, won],
+  ])('%s', (_, line, result) => {
+    expect(evaluateGame(id, line)).toEqual(result);
+  });
+
+  test('a fifth captured pair wins', () => {
+    expect(evaluateGame(id, pairCaptures(5))).toEqual({ over: true, winner: 1, reason: 'captures' });
   });
 });
 

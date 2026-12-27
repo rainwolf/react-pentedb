@@ -486,6 +486,19 @@ describe('AiPanel — play vs AI once the game is won', () => {
     expect(line(store)).toEqual([...WON.slice(0, -1), 200, 184]);
   });
 
+  test.each([15, 16])('a Boat-Pente (id %i) five the AI can still break by a capture is answered', async (game) => {
+    const replies = holdReplies();
+    // Player 1's five is (5..9, 5); the AI on (7,7) can take (7,6) and (7,5) from (7,4).
+    const BREAKABLE = [100, 140, 101, 342, 102, 345, 121, 348, 103, 351, 104];
+    const store = makeStore(BREAKABLE, BREAKABLE.map(() => 0), game);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    expect(requestMove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('ai-game-over')).toBeNull();
+    await run(() => replies[0].resolve({ moves: [83] }));
+    expect(line(store)).toEqual([...BREAKABLE, 83]);
+  });
+
   test('a Hint is still available', async () => {
     holdReplies();
     renderWith(wonStore(), <AiPanel />);
