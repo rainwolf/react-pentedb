@@ -16,7 +16,7 @@ const PASS = ''; // B[] / W[]: the standard SGF pass
 // Variant name / colour tables (formats.md §2). Exported for reuse by the PGN codec.
 // ---------------------------------------------------------------------------------------------
 
-// §2.1 base ids -> the server's display name (pente.org GridStateFactory.java:95-145, which has more
+// §2.1 base ids -> the server's display name (pente.org GridStateFactory.java:98-147, which has more
 // variants than the doc). Speed variant = base+1 ("Speed X"); turn-based = base+50.
 const BASE_NAMES = {
   1: 'Pente',
