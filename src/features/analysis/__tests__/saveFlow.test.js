@@ -131,6 +131,31 @@ describe('a save that completes after the user moved on', () => {
   });
 });
 
+describe('Ctrl+S pressed again while the save is out', () => {
+  let release;
+  beforeEach(async () => {
+    const { tree, path } = buildTreeFromMoves([180, 181]);
+    store.dispatch(openTab({ id: 'A', title: 'A', game: 1, tree, cursorPath: path }));
+    renderAt('/p/1/180-181');
+    release = server.hold(ANALYSES);
+    await waitFor(() => expect(store.getState().api.queries['ping(undefined)']?.status).toBe('fulfilled'));
+    await saveAs('Saved A');
+    await waitFor(() => expect(server.methods(ANALYSES)).toEqual(['POST']));
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+  });
+
+  test('the dialog still closes on success', async () => {
+    await settle(() => release({ aid: 42 }));
+    await dialogClosed();
+    expect(summary()).toEqual([{ id: 'a:42', title: 'Saved A', dirty: false, aid: 42 }]);
+  });
+
+  test('the dialog still shows a failure', async () => {
+    await settle(() => release({ error: { message: 'down' } }, 500));
+    expect(screen.getByText(/could not save/i)).toBeTruthy();
+  });
+});
+
 describe('edits on a loaded game', () => {
   const header = {
     gid: 5, game: 1, player1: { name: 'Alice' }, player2: { name: 'Bob' }, winner: 1, playDate: '2020-01-01T00:00:00Z',

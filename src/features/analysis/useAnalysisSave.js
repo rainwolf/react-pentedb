@@ -52,7 +52,8 @@ export default function useAnalysisSave() {
       setLoginOpen(true);
       return;
     }
-    setDialog({ tabUid: activeTab.uid });
+    // Asked again for the same tab, the open dialog stays: a save sent from it still reports to it.
+    setDialog((current) => (current?.tabUid === activeTab.uid ? current : { tabUid: activeTab.uid }));
   }, [activeTab, authName]);
 
   const confirmSave = useCallback(
