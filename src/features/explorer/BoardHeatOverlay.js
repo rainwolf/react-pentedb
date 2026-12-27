@@ -14,7 +14,7 @@
 // ever invoking the query hook (which would otherwise require the api middleware/reducer). The
 // query hook lives in the inner BoardHeatData, mounted only once the api slice is present.
 import { useCallback, useMemo } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useSelector } from 'react-redux';
 
 import { usePingQuery } from '../../app/api';
 import usePositionStats from './usePositionStats';
@@ -23,38 +23,20 @@ import {
   selectEffectiveScope,
   selectRotation,
   selectHeatOnBoard,
-  selectHeatHoverCell,
   selectExplorerSort,
   selectExplorerLimit,
   selectFilters,
-  setHeatHoverCell,
 } from '../../app/uiSlice';
 import { gridSizeForGame } from '../../board/boardGeometry';
 import useDebouncedPosition from './useDebouncedPosition';
+import useHoverCell from './useHoverCell';
 import HeatOverlay from './HeatOverlay';
 import { displayedCandidates, occupiedCells } from './displayedCandidates';
 
-// Inner: runs the position-stats query. Only mounted when the api slice exists (see below).
+// Inner: runs the position-stats query. Only mounted when the api slice exists and the heat is on.
 function BoardHeatData({ onMove, stagedCell }) {
-  const dispatch = useDispatch();
-  const on = useSelector(selectHeatOnBoard);
   const rotation = useSelector(selectRotation);
-  const hoverCell = useSelector(selectHeatHoverCell);
   const pos = useDebouncedPosition(150);
-
-  // Board → list hover (symmetric with the list → board direction StatsRows already drives) and
-  // clicks, both keyed by the disc's LOCAL move (data-canonical), so NO inverse-symmetry mapping. A
-  // disc swallows the board's own click on its cell, so it hands the move to BoardPane instead. The
-  // discs outlive their position by the debounce; `pos` lets BoardPane tell that a click is stale.
-  const handleEnter = useCallback((cell) => dispatch(setHeatHoverCell(cell)), [dispatch]);
-  const handleLeave = useCallback(() => dispatch(setHeatHoverCell(null)), [dispatch]);
-  const handleClick = useCallback(
-    (cell) => {
-      onMove(cell, pos);
-      dispatch(setHeatHoverCell(null));
-    },
-    [dispatch, onMove, pos]
-  );
 
   // Same effective-scope coercion the ExplorerPanel uses, so the position-stats arg is identical
   // and RTK Query serves both from one cached request instead of firing a second one.
@@ -71,7 +53,7 @@ function BoardHeatData({ onMove, stagedCell }) {
 
   const { data } = usePositionStats(
     { game, moves, scope, filters },
-    { skip: !on || !hasPos } // toggle OFF or no position → no request fires
+    { skip: !hasPos }
   );
 
   // nextMoves[].move arrives ALREADY in the caller's local/canonical board orientation — the
@@ -85,7 +67,21 @@ function BoardHeatData({ onMove, stagedCell }) {
   // Same helper as the list (sort, then first N) so board discs == listed rows.
   const occupied = useMemo(() => (pos ? occupiedCells(pos.game, pos.moves) : []), [pos]);
   const cells = displayedCandidates(nextMoves, occupied, sortMode, limit);
-  if (!on || !hasPos || cells.length === 0) return null;
+
+  // Board → list hover (symmetric with the list → board direction StatsRows already drives) and
+  // clicks, both keyed by the disc's LOCAL move (data-canonical), so NO inverse-symmetry mapping. A
+  // disc swallows the board's own click on its cell, so it hands the move to BoardPane instead. The
+  // discs outlive their position by the debounce; `pos` lets BoardPane tell that a click is stale.
+  const [hoverCell, setHoverCell] = useHoverCell(cells);
+  const handleLeave = useCallback(() => setHoverCell(null), [setHoverCell]);
+  const handleClick = useCallback(
+    (cell) => {
+      onMove(cell, pos);
+      setHoverCell(null);
+    },
+    [onMove, pos, setHoverCell]
+  );
+  if (!hasPos || cells.length === 0) return null;
 
   return (
     <HeatOverlay
@@ -94,7 +90,7 @@ function BoardHeatData({ onMove, stagedCell }) {
       rotation={rotation}
       hoverCell={hoverCell}
       stagedCell={stagedCell}
-      onCellEnter={handleEnter}
+      onCellEnter={setHoverCell}
       onCellLeave={handleLeave}
       onCellClick={handleClick}
     />
@@ -107,6 +103,7 @@ export default function BoardHeatOverlay({ onMove = () => {}, stagedCell = null 
   // Presence of the RTK-Query api slice (reducerPath 'api'). Absent on the bare docs+ui stores
   // the viewer/threats tests build → render nothing and never touch the query hook.
   const hasApi = useSelector((s) => !!(s && s.api));
-  if (!hasApi) return null;
+  const on = useSelector(selectHeatOnBoard);
+  if (!hasApi || !on) return null;
   return <BoardHeatData onMove={onMove} stagedCell={stagedCell} />;
 }

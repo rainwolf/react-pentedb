@@ -160,3 +160,38 @@ describe('a pass among the candidates', () => {
     expect(line(store)).toEqual([...moves, pass]);
   });
 });
+
+describe('a hovered candidate that disappears', () => {
+  const steps = {
+    keyboard: {
+      back: () => fireEvent.keyDown(window, { key: 'ArrowLeft' }),
+      forward: () => fireEvent.keyDown(window, { key: 'ArrowRight' }),
+    },
+    wheel: {
+      back: () => fireEvent.wheel(screen.getByTestId('board-pane'), { deltaY: -120, altKey: true }),
+      forward: () => fireEvent.wheel(screen.getByTestId('board-pane'), { deltaY: 120, altKey: true }),
+    },
+  };
+
+  test.each([
+    ['board disc', 'keyboard'],
+    ['board disc', 'wheel'],
+    ['list row', 'keyboard'],
+    ['list row', 'wheel'],
+  ])('(%s, left by %s) is not highlighted when it comes back', async (name, by) => {
+    const { controls, disc } = await renderCandidates({ moves: [180, 181] });
+    fireEvent.mouseEnter(controls[name]());
+    expect(disc(200).getAttribute('data-hover')).toBe('true');
+
+    server.reply(STATS_PATH, { ...STATS, nextMoves: [STATS.nextMoves[1]] });
+    steps[by].back();
+    await waitFor(() => expect(disc(200)).toBeNull());
+    await waitFor(() => expect(disc(220)).toBeTruthy());
+
+    server.reply(STATS_PATH, STATS);
+    steps[by].forward();
+    await waitFor(() => expect(disc(200)).toBeTruthy());
+    expect(disc(200).getAttribute('data-hover')).toBe('false');
+    expect(screen.getByTestId('stats-row-200').getAttribute('data-active-hover')).toBe('false');
+  });
+});
