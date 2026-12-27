@@ -12,7 +12,7 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
-import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup, waitFor, within } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import docsReducer, {
@@ -62,8 +62,11 @@ function treeFromLine(moves) {
   return { tree, path };
 }
 
-function makeStore(moves = [], cursorPath = [], game = 1) {
-  const store = configureStore({ reducer: { docs: docsReducer, ai: aiReducer } });
+function makeStore(moves = [], cursorPath = [], game = 1, ...middleware) {
+  const store = configureStore({
+    reducer: { docs: docsReducer, ai: aiReducer },
+    middleware: (defaults) => defaults().concat(middleware),
+  });
   const { tree } = treeFromLine(moves);
   store.dispatch(openTab({ id: 't', kind: 'scratch', title: 'T', game, tree, cursorPath }));
   return store;
@@ -531,5 +534,61 @@ describe('AiPanel — play vs AI turn bookkeeping', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(requestMove).toHaveBeenCalledTimes(2); // the reply and the Hint, nothing more
     expect(screen.queryByTestId('ai-thinking')).toBeNull();
+  });
+
+  const dismissError = () =>
+    act(async () => {
+      fireEvent.click(within(screen.getByTestId('ai-error')).getByLabelText('Close'));
+    });
+
+  test.each([
+    ['an illegal reply', (reply) => reply.resolve({ moves: [180] })],
+    ['a crash', (reply) => reply.reject(Object.assign(new Error('boom'), { workerCrashed: true }))],
+  ])('dismissing the error after %s asks once more', async (_, fail) => {
+    const replies = holdReplies();
+    const store = makeStore([180], [0], 1);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await run(() => fail(replies[0]));
+    expect(requestMove).toHaveBeenCalledTimes(1);
+
+    await dismissError();
+    expect(requestMove).toHaveBeenCalledTimes(2);
+    await run(() => fail(replies[1]));
+    expect(requestMove).toHaveBeenCalledTimes(2); // no loop: the error waits for the user again
+
+    await dismissError();
+    await run(() => replies[2].resolve({ moves: [200] }));
+    expect(line(store)).toEqual([180, 200]);
+    expect(screen.queryByTestId('ai-error')).toBeNull();
+  });
+
+  test("dismissing a failed Hint's error does not make the AI answer an answered position", async () => {
+    const replies = holdReplies();
+    const store = makeStore([180], [0], 1);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await run(() => replies[0].resolve({ moves: [200] }));
+    await run(() => store.dispatch(navPrev()));
+    await clickOn('ai-hint');
+    await run(() => replies[1].reject(new Error('boom')));
+    await dismissError();
+    expect(requestMove).toHaveBeenCalledTimes(2);
+  });
+
+  test('an exception while the reply is applied surfaces as an error and unlocks the board', async () => {
+    const replies = holdReplies();
+    const failOnMove = () => (next) => (action) => {
+      if (applyMove.match(action)) throw new Error('the move could not be applied');
+      return next(action);
+    };
+    const store = makeStore([180], [0], 1, failOnMove);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await run(() => replies[0].resolve({ moves: [200] }));
+    expect(store.getState().ai.status).toBe('error');
+    expect(screen.queryByTestId('ai-thinking')).toBeNull();
+    expect(screen.getByTestId('ai-error').textContent).toMatch(/could not be applied/);
+    expect(requestMove).toHaveBeenCalledTimes(1);
   });
 });

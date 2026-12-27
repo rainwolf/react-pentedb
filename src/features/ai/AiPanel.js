@@ -103,6 +103,9 @@ export default function AiPanel() {
   // React re-renders / StrictMode double-invokes from launching a second request for one turn.
   const answeredSigRef = useRef(null);
 
+  // Whether that reply failed, so that dismissing the error asks again.
+  const replyFailedRef = useRef(false);
+
   // Cancel the running search, if any, and unlock the board. If it was the AI's turn, its position
   // counts as unanswered again; a Hint says nothing about what the AI has answered.
   const abandonRequest = useCallback(() => {
@@ -137,20 +140,30 @@ export default function AiPanel() {
   );
 
   // Ask the engine for a move at `seen`; `onReply` gets the cells unless the request was abandoned.
+  // An `onReply` that throws counts as a failed request, so the board does not stay locked.
   const ask = useCallback(
     ({ seen, forPlay }, onReply) => {
       const request = { seen, forPlay };
+      const fail = (err) => {
+        if (forPlay) replyFailedRef.current = true;
+        onError(err);
+      };
       requestRef.current = request;
       // Released before the handler runs, so applying the panel's own reply is not "leaving".
       const ifCurrent = (handler) => (value) => {
         if (requestRef.current !== request) return;
         requestRef.current = null;
-        handler(value);
+        try {
+          handler(value);
+        } catch (err) {
+          fail(err);
+        }
       };
+      if (forPlay) replyFailedRef.current = false;
       dispatch(thinkingStarted());
       requestMove({ game: seen.game, level, openingBook: openingBook ? 1 : 0, moves: seen.moves }).then(
         ifCurrent(({ moves: cells }) => onReply(cells)),
-        ifCurrent(onError)
+        ifCurrent(fail)
       );
     },
     [level, openingBook, dispatch, onError]
@@ -192,7 +205,8 @@ export default function AiPanel() {
 
   // Play-vs-AI auto-answer. Watches the settled position; when it is the AI's turn (per the
   // engine's own currentPlayer(), which handles Connect6's two-stone turns and the opening
-  // phases) it requests a reply and appends the whole turn into the tree.
+  // phases) it requests a reply and appends the whole turn into the tree. `error` is a dependency
+  // so that dismissing it runs this again.
   useEffect(() => {
     if (!play.on || !supported || !activePos || gameOver) return;
     if (thinking) return; // single in-flight
@@ -205,14 +219,11 @@ export default function AiPanel() {
       // THEN clear busy — so the mid-pair position (still the AI's turn) can't re-enter this
       // effect and fire a second request for the same turn.
       const outcome = dispatch(playCells({ cells, seen: activePos }));
-      if (outcome === 'illegal') {
-        dispatch(requestFailed('The AI returned a move that cannot be played here.'));
-        return;
-      }
+      if (outcome === 'illegal') throw new Error('The AI returned a move that cannot be played here.');
       if (outcome === 'stale') answeredSigRef.current = null; // free to answer the now active position
       dispatch(requestSettled());
     });
-  }, [play.on, play.aiPlayer, supported, gameOver, thinking, activePos, activeSig, ask, dispatch]);
+  }, [play.on, play.aiPlayer, supported, gameOver, thinking, error, activePos, activeSig, ask, dispatch]);
 
   // ---- render -------------------------------------------------------------------------------
   if (!activePos) {
@@ -299,10 +310,11 @@ export default function AiPanel() {
           severity="error"
           data-testid="ai-error"
           onClose={() => {
-            // Dismissing the error re-arms the play-vs-AI auto-answer for the current position so
-            // a one-off engine hiccup can be retried without toggling the mode off/on. The dedup
-            // guard still blocks a tight loop: a repeat crash just re-raises this same error.
-            answeredSigRef.current = null;
+            // After a failed reply this lets the AI try its turn once more. If that fails too, the
+            // dedup guard holds until the new error is dismissed, so it cannot loop. A failed Hint
+            // leaves the guard alone.
+            if (replyFailedRef.current) answeredSigRef.current = null;
+            replyFailedRef.current = false;
             dispatch(clearError());
           }}
         >
