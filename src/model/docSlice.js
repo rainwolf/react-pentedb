@@ -303,6 +303,9 @@ const docSlice = createSlice({
     restoreTab: {
       reducer(state, action) {
         const p = action.payload;
+        // Tabs opened from here on must not be given this id.
+        const autoId = /^tab(\d+)$/.exec(p.id);
+        if (autoId) state.seq = Math.max(state.seq, Number(autoId[1]) + 1);
         const existing = state.tabs.find((t) => t.id === p.id);
         const target = existing || { id: p.id, gid: p.gid };
         target.kind = p.kind || 'scratch';

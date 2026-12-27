@@ -16,6 +16,7 @@ import reducer, {
   applyTag,
   applyComment,
   markSaved,
+  restoreTab,
   selectActivePosition,
 } from './docSlice';
 import { createTree, addMove, mainline } from './gameTree';
@@ -72,6 +73,19 @@ describe('openTab / activateTab / closeTab', () => {
     s = reducer(s, openTab({ id: 'b', kind: 'scratch', title: 'B', game: 27 }));
     s = reducer(s, activateTab('a'));
     expect(s.activeTabId).toBe('a');
+  });
+});
+
+describe('restoreTab', () => {
+  test('tabs opened after a restore never get the id of a restored tab, not even of a closed one', () => {
+    let s = reducer(init(), restoreTab({ id: 'tab2', kind: 'scratch', title: 'Restored', game: 27 }));
+    s = reducer(s, openTab({ title: 'New 1', game: 27 }));
+    s = reducer(s, openTab({ title: 'New 2', game: 27 }));
+    expect(new Set(s.tabs.map((t) => t.id)).size).toBe(3);
+    s = reducer(s, restoreTab({ id: 'tab9', kind: 'scratch', title: 'Restored too', game: 27 }));
+    s = reducer(s, closeTab('tab9'));
+    for (let i = 0; i < 9; i += 1) s = reducer(s, openTab({ game: 27 }));
+    expect(s.tabs.map((t) => t.id)).not.toContain('tab9');
   });
 });
 
