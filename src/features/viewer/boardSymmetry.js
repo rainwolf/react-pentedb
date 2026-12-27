@@ -24,8 +24,10 @@ export function symXY(x, y, n, s) {
   return [px, py];
 }
 
-// Canonical flat cell -> its displayed flat cell under symmetry `s`.
+// Canonical flat cell -> its displayed flat cell under symmetry `s`. A pass (n*n) is not on the
+// board, so every symmetry leaves it alone.
 export function symCell(cell, s, n) {
+  if (cell === n * n) return cell;
   const x = cell % n;
   const y = Math.floor(cell / n);
   const [px, py] = symXY(x, y, n, s);

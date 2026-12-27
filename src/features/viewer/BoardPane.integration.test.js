@@ -10,9 +10,9 @@ import { render, fireEvent, act, cleanup, screen } from '@testing-library/react'
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import docsReducer, { openTab, selectActivePosition } from '../../model/docSlice';
-import uiReducer from '../../app/uiSlice';
+import uiReducer, { setRotation } from '../../app/uiSlice';
 import { createTree, addMove } from '../../model/gameTree';
-import { invSymCell } from './boardSymmetry';
+import { invSymCell, symCell, SYMMETRY_COUNT } from './boardSymmetry';
 import BoardPane from './BoardPane';
 
 const theme = createTheme();
@@ -113,5 +113,36 @@ describe('BoardPane + real Board — rotation-aware move input', () => {
     const g = rectFor(container, displayCell).closest('g');
     expect(g).toBeTruthy();
     expect(g.querySelector('circle[filter="url(#shadow)"]')).toBeTruthy();
+  });
+});
+
+describe('BoardPane + real Board — a pass under every board orientation', () => {
+  const stoneCells = (container) =>
+    [...container.querySelectorAll('rect[id]')]
+      .filter((r) => r.closest('g').querySelector('circle[filter="url(#shadow)"]'))
+      .map((r) => Number(r.id.replace(/"/g, '')))
+      .sort((a, b) => a - b);
+
+  test.each([
+    ['Go 19x19', 19, 19],
+    ['Go 9x9', 21, 9],
+    ['Go 13x13', 23, 13],
+    ['Renju 15x15', 31, 15],
+  ])('%s draws the stones and nothing for the pass', (_, game, n) => {
+    const centre = (n * n - 1) / 2;
+    const pass = n * n;
+    for (const moves of [[centre, pass, 1], [centre, 1, pass]]) {
+      const store = makeStore(moves, [0, 0, 0], game);
+      const { container } = renderWith(store, <BoardPane />);
+      for (let s = 0; s < SYMMETRY_COUNT; s++) {
+        act(() => {
+          store.dispatch(setRotation(s));
+        });
+        expect(stoneCells(container), `orientation ${s}`).toEqual(
+          [centre, symCell(1, s, n)].sort((a, b) => a - b)
+        );
+      }
+      cleanup();
+    }
   });
 });
