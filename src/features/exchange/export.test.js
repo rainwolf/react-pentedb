@@ -23,7 +23,7 @@ import { exportGamePgn } from '../../export/pgn';
 const apiMock = vi.hoisted(() => ({
   useGameQuery: vi.fn(() => ({ data: undefined, isLoading: true })),
 }));
-vi.mock('../../app/api', () => ({ useGameQuery: apiMock.useGameQuery, useCollectionGameQuery: () => ({ data: undefined }) }));
+vi.mock('../../app/api', () => ({ useGameQuery: apiMock.useGameQuery, useCollectionGameQuery: () => ({ data: undefined }), useAnalysisQuery: () => ({ data: undefined }) }));
 
 // eslint-disable-next-line import/first
 import ExportMenu, { sanitizeFilename, exportFilename } from './ExportMenu';
@@ -169,6 +169,7 @@ describe('ExportMenu — analysis tab', () => {
 
 describe('ExportMenu — game tab', () => {
   const header = {
+    gid: 1,
     game: 1,
     site: 'pente.org',
     event: 'Ladder',

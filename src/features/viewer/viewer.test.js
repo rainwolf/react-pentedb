@@ -54,6 +54,7 @@ import { buildBoardGame, capturesByColor } from './boardGameFactory';
 vi.mock('../../app/api', () => ({
   useGameQuery: () => ({ data: undefined, isLoading: true }),
   useCollectionGameQuery: () => ({ data: undefined }),
+  useAnalysisQuery: () => ({ data: undefined }),
 }));
 
 const theme = createTheme();

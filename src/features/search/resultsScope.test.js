@@ -14,6 +14,7 @@ vi.mock('../../app/api', () => ({
   useGamesSearchQuery: vi.fn(),
   useGameQuery: vi.fn(),
   useCollectionGameQuery: vi.fn(),
+  useAnalysisQuery: vi.fn(() => ({ data: undefined })),
   useVenuesQuery: vi.fn(() => ({ data: { variants: [] }, isLoading: false })),
   usePlayersQuery: vi.fn(() => ({ data: { players: [] }, isFetching: false })),
 }));
@@ -64,7 +65,7 @@ describe('personal (source mine) rows', () => {
   test('click opens through the collection opener (w:<wgid> tab), never the archive game query', () => {
     useGamesSearchQuery.mockReturnValue({ data: { total: 1, games: [H(7, 'mine')] }, isFetching: false });
     useCollectionGameQuery.mockImplementation((wgid) =>
-      wgid === 7 ? { data: { header: { game: 1, player1: { name: 'me' }, player2: { name: 'you' } }, moves: [180, 181] }, isFetching: false } : { data: undefined }
+      wgid === 7 ? { data: { header: { gid: 7, game: 1, player1: { name: 'me' }, player2: { name: 'you' } }, moves: [180, 181] }, isFetching: false } : { data: undefined }
     );
     const st = store();
     render(wrap(st, <ResultsList game={1} scope="both" filters={null} moves={[]} />));

@@ -2,9 +2,7 @@
 // shared applied filters + scope together with the current position (desktop parity: one filter set
 // feeds both the next-move stats and this list), newest first. Rows stack in pages: the page size
 // is a persisted pref (10/25/50/100) and "Show more" appends the next page as its own query.
-// Row click loads the full game and opens it as a docSlice tab at its final position, reusing
-// Workbench's tab-id convention and tree-building helper so a search result and the /g/:gid route
-// resolve to the same tab.
+// Row click opens the full game through useOpenDocument.
 import { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import Box from '@mui/material/Box';
@@ -14,8 +12,9 @@ import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import CircularProgress from '@mui/material/CircularProgress';
 
-import { useGamesSearchQuery, useGameQuery, useCollectionGameQuery } from '../../app/api';
-import { openTab, activateTab } from '../../model/docSlice';
+import { useGamesSearchQuery } from '../../app/api';
+import useOpenDocument from '../../documents/useOpenDocument';
+import { documentTabId } from '../../documents/documentRef';
 import {
   selectGamesPageSize,
   setGamesPageSize,
@@ -23,7 +22,6 @@ import {
   GAMES_PAGE_SIZES,
 } from '../../app/uiSlice';
 import useGatedResult from '../../app/useGatedResult';
-import { buildTreeFromMoves, gameTitle, gameTabId } from '../../shell/gameTab';
 import PanelError from '../../shell/PanelError';
 import WinnerStone from './WinnerStone';
 
@@ -103,54 +101,12 @@ function MorePage({ index, arg, openingId, onRowClick, onCount }) {
 }
 
 // Personal-collection rows (source "mine") carry a wgid in `gid`, not an archive gid.
-const isMine = (h) => h.source === 'mine';
-const rowId = (h) => (isMine(h) ? `w:${h.gid}` : gameTabId(h.gid));
-
-// Personal games: the same opener CollectionList uses (collection endpoint, tab id `w:<wgid>`).
-// A child component so the collection hook only exists while a personal row is being opened.
-function CollectionOpener({ wgid, fallbackGame, onDone, onError }) {
-  const dispatch = useDispatch();
-  const tabs = useSelector((s) => s.docs.tabs);
-  const q = useCollectionGameQuery(wgid);
-  useEffect(() => {
-    const id = `w:${wgid}`;
-    if (tabs.some((t) => t.id === id)) {
-      dispatch(activateTab(id));
-      onDone();
-      return;
-    }
-    if (q.isError) {
-      onError(q.error);
-      onDone();
-      return;
-    }
-    if (q.isFetching || !q.data) return;
-    const header = q.data.header || {};
-    const { tree, path } = buildTreeFromMoves(q.data.moves || []);
-    dispatch(
-      openTab({
-        id,
-        kind: 'game',
-        title: gameTitle({ ...header, gid: wgid }),
-        game: header.game || fallbackGame,
-        gid: wgid,
-        tree,
-        cursorPath: path,
-      })
-    );
-    onDone();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wgid, q.data, q.isFetching, q.isError]);
-  return null;
-}
+const rowRef = (h) => ({ kind: h.source === 'mine' ? 'personal' : 'archive', id: h.gid });
+const rowId = (h) => documentTabId(rowRef(h));
 
 export default function ResultsList({ game, scope, filters, moves }) {
   const dispatch = useDispatch();
-  const tabs = useSelector((s) => s.docs.tabs);
   const pageSize = useSelector(selectGamesPageSize);
-  const [openingGid, setOpeningGid] = useState(null); // archive gid being opened
-  const [openingWgid, setOpeningWgid] = useState(null); // personal-collection wgid being opened
-  const [openError, setOpenError] = useState(null); // failed open (404/500/etc.) surfaced
   const [pageState, setPageState] = useState({ key: null, pages: 1, counts: {} });
 
   // `moves` is the CANONICAL line. A non-empty line takes the backend's position-hash path
@@ -179,67 +135,11 @@ export default function ResultsList({ game, scope, filters, moves }) {
   const total = (data && data.total) || 0;
   const shown = games.length + Object.entries(cur.counts).reduce((a, [i, n]) => (Number(i) < pages - 1 ? a + n : a), 0);
 
-  const openingQuery = useGameQuery(openingGid, { skip: openingGid == null });
-  // Open (or re-activate) the clicked game's tab once ITS OWN moves have loaded. The guard
-  // must prove the fetched game belongs to the CURRENT openingGid: RTK Query keeps the
-  // PREVIOUSLY-opened game in `data` while a new gid is still fetching, so gating on the
-  // response header's gid matching openingGid (and !isFetching) keeps this path and the
-  // /g/:gid route loader opening the SAME, correct game.
-  useEffect(() => {
-    if (openingGid == null) return;
-    const id = gameTabId(openingGid);
-    if (tabs.some((t) => t.id === id)) {
-      dispatch(activateTab(id)); // store-first dedup: reuse existing g:<gid> tab
-      setOpeningGid(null);
-      return;
-    }
-    if (openingQuery.isError) {
-      setOpenError(openingQuery.error); // surface 404/500/etc. instead of spinning forever
-      setOpeningGid(null);
-      return;
-    }
-    const loaded = openingQuery.data;
-    if (openingQuery.isFetching || !loaded || !loaded.header || loaded.header.gid !== openingGid) {
-      return; // still fetching, or `data` is the PREVIOUS game's - wait for THIS gid
-    }
-    const { tree, path } = buildTreeFromMoves(loaded.moves || []);
-    dispatch(
-      openTab({
-        id,
-        kind: 'game',
-        title: gameTitle(loaded.header),
-        game: loaded.header.game,
-        gid: openingGid,
-        tree,
-        cursorPath: path,
-      })
-    );
-    setOpeningGid(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openingGid, openingQuery.data, openingQuery.isFetching, openingQuery.isError]);
-
-  const handleRowClick = (header) => {
-    const id = rowId(header);
-    if (tabs.find((t) => t.id === id)) {
-      dispatch(activateTab(id));
-      return;
-    }
-    setOpenError(null); // clear any prior failed-open before starting a new one
-    if (isMine(header)) setOpeningWgid(header.gid);
-    else setOpeningGid(header.gid);
-  };
-  const openingId = openingWgid != null ? `w:${openingWgid}` : openingGid != null ? gameTabId(openingGid) : null;
+  const { open, openingId, error: openError } = useOpenDocument();
+  const handleRowClick = (header) => open(rowRef(header), game);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-      {openingWgid != null && (
-        <CollectionOpener
-          wgid={openingWgid}
-          fallbackGame={game}
-          onDone={() => setOpeningWgid(null)}
-          onError={setOpenError}
-        />
-      )}
       <Typography variant="caption" color="text.secondary" sx={{ px: 1, py: 0.5 }} data-testid="position-mode-header">
         {listHeaderLabel(scope, moves.length)}
       </Typography>

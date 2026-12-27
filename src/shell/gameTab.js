@@ -73,9 +73,8 @@ export function buildTreeFromMoves(moves) {
   return { tree, path };
 }
 
-// The docSlice tab id convention for a loaded game — shared with ResultsList's row-click
-// "open at final position" handler so a search result and the /g/:gid route always
-// resolve to the SAME tab instead of racing to open a duplicate.
+// The tab id of an archive game, for the shell's route keys. Everything else uses
+// documents/documentRef's documentTabId (which this leaf can't import).
 export function gameTabId(gid) {
   return `g:${gid}`;
 }

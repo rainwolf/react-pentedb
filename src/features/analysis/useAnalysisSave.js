@@ -18,6 +18,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { usePingQuery, useSaveAnalysisMutation } from '../../app/api';
 import { markSaved } from '../../model/docSlice';
 import { toWire } from '../../model/gameTree';
+import { documentTabId } from '../../documents/documentRef';
 import { variantKey } from '../../board/boardGeometry';
 import { writeRecovery, clearRecovery } from './recovery';
 
@@ -63,7 +64,7 @@ export default function useAnalysisSave() {
         const newAid = res && res.aid != null ? res.aid : activeTab.aid;
         dispatch(markSaved({ aid: newAid, name }));
         clearRecovery(oldId);
-        if (newAid != null) clearRecovery(`a:${newAid}`);
+        if (newAid != null) clearRecovery(documentTabId({ kind: 'analysis', id: newAid }));
         setDialogOpen(false);
       } catch (e) {
         setError(e);

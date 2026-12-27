@@ -13,7 +13,6 @@ import Tab from '@mui/material/Tab';
 import Typography from '@mui/material/Typography';
 import SaveIcon from '@mui/icons-material/Save';
 
-import { useGameQuery, useAnalysisQuery, useCollectionGameQuery } from '../app/api';
 import {
   openTab,
   activateTab,
@@ -30,12 +29,13 @@ import '../resources/board.css';
 // gameTab.js for why (blank-first-render fix). DEFAULT_GAME stays internal to the shell.
 import {
   DEFAULT_GAME,
-  gameTitle,
   parsePositionParams,
   canonicalUrl,
   buildTreeFromMoves,
   gameTabId,
 } from './gameTab';
+import useDocument from '../documents/useDocument';
+import { documentTabId, toTab } from '../documents/documentRef';
 
 import { useBreakpoint } from './responsive';
 import { useThemeModeContext } from './theme';
@@ -173,23 +173,14 @@ export default function Workbench() {
     ]
   );
 
-  const gidNum = gid !== undefined ? Number(gid) : undefined;
-  const gidValid = gidNum !== undefined && Number.isInteger(gidNum) && gidNum > 0;
-  const gameQuery = useGameQuery(gidNum, { skip: !gidValid });
-
-  // Personal (collection) game route /w/:wgid -> collection endpoint, tab id `w:<wgid>`.
-  const wgidNum = wgid !== undefined ? Number(wgid) : undefined;
-  const wgidValid = wgidNum !== undefined && Number.isInteger(wgidNum) && wgidNum > 0;
-  const collectionQuery = useCollectionGameQuery(wgidNum, { skip: !wgidValid });
-  // RTK Query keeps the previous arg's data while fetching: only trust a response for THIS wgid.
-  const collectionData =
-    collectionQuery.data && collectionQuery.data.header && Number(collectionQuery.data.header.gid) === wgidNum
-      ? collectionQuery.data
-      : undefined;
-
-  const aidNum = aid !== undefined ? Number(aid) : undefined;
-  const aidValid = aidNum !== undefined && Number.isInteger(aidNum) && aidNum > 0;
-  const analysisQuery = useAnalysisQuery(aidNum, { skip: !aidValid });
+  // The document a /g/, /w/ or /a/ route points at: its reference, or null when the id is invalid.
+  const routeDocKind =
+    gid !== undefined ? 'archive' : wgid !== undefined ? 'personal' : aid !== undefined ? 'analysis' : null;
+  const routeDocId = Number(gid ?? wgid ?? aid);
+  const routeDocRef =
+    routeDocKind && Number.isInteger(routeDocId) && routeDocId > 0 ? { kind: routeDocKind, id: routeDocId } : null;
+  const routedTabKey = routeDocRef ? documentTabId(routeDocRef) : null;
+  const { response: routeDocResponse, error: routeDocError } = useDocument(routeDocRef);
 
   // --- Route -> document loader -------------------------------------------------
   // loadedRouteKeyRef guards the "existing tab found -> make it active" reconciliation
@@ -225,95 +216,21 @@ export default function Workbench() {
     // param change is self-inflicted (cursor-step replaceState), not an external
     // navigation — skip reconciliation entirely. See lastSyncedUrlRef above.
     if (location.pathname === lastSyncedUrlRef.current) return;
-    if (gid !== undefined) {
-      if (!gidValid) {
+    if (routeDocKind) {
+      if (!routeDocRef) {
         navigate('/', { replace: true });
         return;
       }
-      const key = gameTabId(gidNum);
-      if (loadedRouteKeyRef.current === key) return;
-      const existing = docs.tabs.find((t) => t.id === key);
+      if (loadedRouteKeyRef.current === routedTabKey) return;
+      const existing = docs.tabs.find((t) => t.id === routedTabKey);
       if (existing) {
-        loadedRouteKeyRef.current = key;
-        if (docs.activeTabId !== key) dispatch(activateTab(key));
+        loadedRouteKeyRef.current = routedTabKey;
+        if (docs.activeTabId !== routedTabKey) dispatch(activateTab(routedTabKey));
         return;
       }
-      // RTK Query keeps the previous arg's data while fetching: only open for THIS gid's response.
-      const gd = gameQuery.data;
-      if (!gd || !gd.header || Number(gd.header.gid) !== gidNum) return;
-      loadedRouteKeyRef.current = key;
-      const { tree, path } = buildTreeFromMoves(gd.moves || []);
-      dispatch(
-        openTab({
-          id: key,
-          kind: 'game',
-          title: gameTitle(gd.header),
-          game: gd.header.game,
-          gid: gidNum,
-          tree,
-          cursorPath: path,
-        })
-      );
-      return;
-    }
-
-    if (wgid !== undefined) {
-      if (!wgidValid) {
-        navigate('/', { replace: true });
-        return;
-      }
-      const key = `w:${wgidNum}`;
-      if (loadedRouteKeyRef.current === key) return;
-      const existing = docs.tabs.find((t) => t.id === key);
-      if (existing) {
-        loadedRouteKeyRef.current = key;
-        if (docs.activeTabId !== key) dispatch(activateTab(key));
-        return;
-      }
-      if (!collectionData) return; // wait for the matching response
-      loadedRouteKeyRef.current = key;
-      const { tree, path } = buildTreeFromMoves(collectionData.moves || []);
-      dispatch(
-        openTab({
-          id: key,
-          kind: 'game',
-          title: gameTitle({ ...collectionData.header, gid: wgidNum }),
-          game: collectionData.header.game || DEFAULT_GAME,
-          gid: wgidNum,
-          tree,
-          cursorPath: path,
-        })
-      );
-      return;
-    }
-
-    if (aid !== undefined) {
-      if (!aidValid) {
-        navigate('/', { replace: true });
-        return;
-      }
-      const key = `a:${aidNum}`;
-      if (loadedRouteKeyRef.current === key) return;
-      const existing = docs.tabs.find((t) => t.id === key);
-      if (existing) {
-        loadedRouteKeyRef.current = key;
-        if (docs.activeTabId !== key) dispatch(activateTab(key));
-        return;
-      }
-      if (!analysisQuery.data) return;
-      loadedRouteKeyRef.current = key;
-      const tree = fromWire(analysisQuery.data.tree);
-      dispatch(
-        openTab({
-          id: key,
-          kind: 'analysis',
-          title: analysisQuery.data.name || `Analysis ${aidNum}`,
-          game: analysisQuery.data.game,
-          aid: aidNum,
-          tree,
-          cursorPath: [],
-        })
-      );
+      if (!routeDocResponse) return;
+      loadedRouteKeyRef.current = routedTabKey;
+      dispatch(openTab(toTab(routeDocRef, routeDocResponse, DEFAULT_GAME)));
       return;
     }
 
@@ -360,20 +277,11 @@ export default function Workbench() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    gid,
-    gidValid,
-    gidNum,
-    wgid,
-    wgidValid,
-    wgidNum,
-    aid,
-    aidValid,
-    aidNum,
+    routeDocKind,
+    routedTabKey,
+    routeDocResponse,
     gameParam,
     movesParam,
-    gameQuery.data,
-    collectionData,
-    analysisQuery.data,
     docs.tabs,
     docs.activeTabId,
     dispatch,
@@ -392,15 +300,6 @@ export default function Workbench() {
   // The active document's canonical URL as of the last run: tells a document change (tab
   // switch, cursor step — the URL must follow) from a route change (the loader must follow).
   const lastDocUrlRef = useRef(activeTab && activePos ? canonicalUrl(activeTab, activePos) : null);
-  // The tab id a /g/, /w/ or /a/ route resolves to (those ids equal their loader keys).
-  const routedTabKey =
-    gid !== undefined
-      ? gidValid ? gameTabId(gidNum) : null
-      : wgid !== undefined
-        ? wgidValid ? `w:${wgidNum}` : null
-        : aid !== undefined && aidValid
-          ? `a:${aidNum}`
-          : null;
   useEffect(() => {
     const live = reduxStore.getState();
     const liveTab = live.docs.tabs.find((t) => t.id === live.docs.activeTabId) || null;
@@ -434,26 +333,10 @@ export default function Workbench() {
   const handleActivate = (id) => dispatch(activateTab(id));
   const handleClose = (id) => dispatch(closeTab(id));
 
-  // Route-loader error surface (render-time only — no new effect/ref, just the same
-  // gameQuery/analysisQuery state the loader effect above already reads). A routed
-  // /g/:gid or /a/:aid whose query errors (404/401/etc.) never resolves a tab, so the
-  // loader effect's `if (!query.data) return;` guard leaves docs.tabs untouched — without
-  // this, that renders a permanently blank workbench with no feedback. Only surfaced when
-  // no tab already covers the routed key, so an error on a route that's already loaded
-  // (e.g. a stale refetch) doesn't blow away a working view.
-  const gameRouteError =
-    gid !== undefined && gidValid && gameQuery.isError && !docs.tabs.find((t) => t.id === gameTabId(gidNum))
-      ? gameQuery.error
-      : null;
-  const analysisRouteError =
-    aid !== undefined && aidValid && analysisQuery.isError && !docs.tabs.find((t) => t.id === `a:${aidNum}`)
-      ? analysisQuery.error
-      : null;
-  const personalRouteError =
-    wgid !== undefined && wgidValid && collectionQuery.isError && !docs.tabs.find((t) => t.id === `w:${wgidNum}`)
-      ? collectionQuery.error
-      : null;
-  const routeLoadError = gameRouteError || analysisRouteError || personalRouteError;
+  // A routed document that fails to load (404/401/etc.) never gets a tab: without this banner the
+  // workbench would stay blank. Not shown when a tab covers the route, so a failed refetch doesn't
+  // blow away a working view.
+  const routeLoadError = docs.tabs.some((t) => t.id === routedTabKey) ? null : routeDocError;
 
   // Center pane: tab strip, game header (captures/to-move), transport controls, the interactive
   // board, and the move strip. Each viewer piece reads the active position from docSlice itself.
