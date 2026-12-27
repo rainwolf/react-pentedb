@@ -33,7 +33,7 @@ import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 
 import { selectActivePosition } from '../../model/docSlice';
 import { variantKey, gridSizeForGame } from '../../board/boardGeometry';
-import { stoneColor } from '../../board/stoneColor';
+import { playerColor } from '../../board/stoneColor';
 import { evaluateGame } from '../../game/winCheck';
 import { moveLabel } from '../explorer/StatsRows';
 import { buildBoardGame } from '../viewer/boardGameFactory';
@@ -67,7 +67,7 @@ function prettyVariant(game) {
     .join('-');
 }
 
-const colorName = (game, player) => (stoneColor(game, player) === 'white' ? 'White' : 'Black');
+const colorName = (game, player) => (playerColor(game, player) === 'white' ? 'White' : 'Black');
 
 export default function AiPanel() {
   const dispatch = useDispatch();

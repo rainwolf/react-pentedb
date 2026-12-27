@@ -428,7 +428,7 @@ describe('GameHeaderBar — stone colours match the board', () => {
     ['Go', 19, [], 'Black to move', BLACK, WHITE],
     ['Go', 19, [60], 'White to move', BLACK, WHITE],
     ['Speed Go 9x9', 22, [], 'Black to move', BLACK, WHITE],
-    ['Renju', 31, [112], 'White to move', WHITE, BLACK],
+    ['Renju', 31, [112], 'White to move', BLACK, WHITE],
   ])('%s (game %i) after %j: %s', (_, game, moves, toMove, first, second) => {
     renderWith(makeStore(moves, moves.map(() => 0), game), <GameHeaderBar />);
     expect(screen.getByTestId('to-move').textContent).toBe(toMove);

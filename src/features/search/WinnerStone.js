@@ -3,7 +3,7 @@
 // theme text colour and flipped). Leaf module: imports only the stone colour rule.
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import { stoneColor } from '../../board/stoneColor';
+import { playerColor } from '../../board/stoneColor';
 
 // Board colours: white stone / black stone. Mid-grey border keeps both visible on light and dark rows.
 export const STONE_WHITE = '#ffffff';
@@ -13,7 +13,7 @@ export const STONE_BORDER = '#777';
 // Which fixed fill the winner's stone gets, or null when there is no winner.
 export function winnerStoneFill(gameId, winner) {
   if (winner !== 1 && winner !== 2) return null;
-  return stoneColor(gameId, winner) === 'black' ? STONE_BLACK : STONE_WHITE;
+  return playerColor(gameId, winner) === 'black' ? STONE_BLACK : STONE_WHITE;
 }
 
 function winnerLabel(header) {
