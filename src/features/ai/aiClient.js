@@ -117,10 +117,10 @@ export function createAiClient(workerFactory) {
   // keeps the canonical one for the Connect6 decode. aiBase tells the worker where to load
   // ai.js/ai.wasm.
   function send(type, { game, level, openingBook, moves }) {
-    const w = ensureWorker();
     const id = (seq += 1);
     const { engineGame } = getAiCapability(game);
     return new Promise((resolve, reject) => {
+      const w = ensureWorker(); // in here, so that a worker that cannot be constructed rejects
       pending.set(id, { resolve, reject, game });
       w.postMessage({ type, id, game: engineGame, level, openingBook, moves, aiBase: AI_ASSET_BASE });
     });

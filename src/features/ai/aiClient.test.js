@@ -57,6 +57,24 @@ describe('getAiCapability', () => {
 });
 
 describe('requestMove', () => {
+  it('rejects when the worker cannot be constructed, and the next request tries again', async () => {
+    let broken = true;
+    const client = createAiClient(() => {
+      if (broken) throw new Error('cannot construct');
+      return factory();
+    });
+    const request = { game: 1, level: 1, openingBook: 0, moves: [180] };
+    let p;
+    expect(() => { p = client.requestMove(request); }).not.toThrow();
+    await expect(p).rejects.toThrow('cannot construct');
+
+    broken = false;
+    p = client.requestMove(request);
+    const [w] = FakeWorker.instances;
+    w._reply({ type: 'result', id: w.posted[0].id, move: 200 });
+    await expect(p).resolves.toEqual({ moves: [200] });
+  });
+
   it('lazily creates a single worker and posts the exact message shape', () => {
     const client = createAiClient(factory);
     client.requestMove({ game: 1, level: 3, openingBook: 1, moves: [180] }).catch(() => {});
