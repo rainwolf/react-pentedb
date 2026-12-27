@@ -130,3 +130,49 @@ describe('a save that completes after the user moved on', () => {
     expect(screen.queryByText(/could not save/i)).toBeNull();
   });
 });
+
+describe('edits on a loaded game', () => {
+  const header = {
+    gid: 5, game: 1, player1: { name: 'Alice' }, player2: { name: 'Bob' }, winner: 1, playDate: '2020-01-01T00:00:00Z',
+  };
+  const GAME = { header, moves: [180, 181] };
+  const KINDS = [
+    ['archive', '/g/5', '/api/db/games/5', 'g:5'],
+    ['personal', '/w/5', '/api/db/collection/5', 'w:5'],
+  ];
+
+  test.each(KINDS)('an edited %s game is saved as a new analysis', async (_kind, url, path, id) => {
+    server.reply(path, GAME);
+    server.reply(ANALYSES, { aid: 42 });
+    renderAt(url);
+    await waitFor(() => expect(tabs().map((t) => t.id)).toEqual([id]));
+    expect(saveButton().disabled).toBe(true);
+
+    dispatch(applyMove(200));
+    expect(saveButton().disabled).toBe(false);
+    await saveAs('My version');
+    await waitFor(() => expect(tabs()[0].id).toBe('a:42'));
+    expect(tabs()).toMatchObject([{ kind: 'analysis', aid: 42, title: 'My version', dirty: false }]);
+    expect(tabs()[0].gid).toBeUndefined();
+    expect(server.methods(ANALYSES)).toEqual(['POST']);
+    expect(new Set(server.methods(path))).toEqual(new Set(['GET']));
+  });
+
+  test.each(KINDS)('an edited %s game survives a reload as the same document', async (_kind, url, path, id) => {
+    server.reply(path, GAME);
+    renderAt(url);
+    await waitFor(() => expect(tabs()).toHaveLength(1));
+    dispatch(applyMove(200));
+    fireEvent(window, new Event('beforeunload'));
+    cleanup();
+
+    store = makeStore();
+    const release = server.hold(path);
+    renderAt(url);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await settle(() => release(GAME));
+    expect(tabs()).toMatchObject([{ id, kind: 'game', gid: 5, title: 'Alice vs Bob', dirty: true }]);
+    expect(mainline(tabs()[0].tree)).toEqual([180, 181, 200]);
+    expect(readAllRecovery()).toEqual([]);
+  });
+});

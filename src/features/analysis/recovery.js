@@ -27,7 +27,7 @@ function ls() {
   }
 }
 
-// Snapshot one tab. `tab` is a docSlice tab ({ id, title, game, aid?, tree }); the tree
+// Snapshot one tab. `tab` is a docSlice tab ({ id, kind, title, game, gid?, aid?, tree }); the tree
 // is serialized to wire form here so the stored value is plain JSON.
 export function writeRecovery(tab) {
   const store = ls();
@@ -39,6 +39,8 @@ export function writeRecovery(tab) {
         id: tab.id,
         name: tab.title || '',
         game: tab.game,
+        kind: tab.kind,
+        gid: tab.gid,
         aid: tab.aid != null ? tab.aid : null,
         tree: toWire(tab.tree),
         ts: Date.now(),
@@ -115,7 +117,9 @@ export function tabsToRestore(entries) {
       originals.set(entry.id, {
         ...content,
         id: entry.id,
-        kind: entry.aid != null ? 'analysis' : 'scratch',
+        // Snapshots written before games could be saved have no kind.
+        kind: entry.kind ?? (entry.aid != null ? 'analysis' : 'scratch'),
+        gid: entry.gid,
         aid: entry.aid ?? undefined,
       });
     }

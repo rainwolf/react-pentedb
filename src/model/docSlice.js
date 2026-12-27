@@ -293,6 +293,7 @@ const docSlice = createSlice({
       if (name != null) t.title = name;
       if (aid != null && t.aid == null) {
         t.aid = aid;
+        t.gid = undefined; // an edited game becomes an analysis of its own
         t.kind = 'analysis';
         const newId = `a:${aid}`;
         if (state.activeTabId === t.id) state.activeTabId = newId;
@@ -314,10 +315,11 @@ const docSlice = createSlice({
         const autoId = /^tab(\d+)$/.exec(id);
         if (autoId) state.seq = Math.max(state.seq, Number(autoId[1]) + 1);
         const existing = state.tabs.find((t) => t.id === id);
-        const target = existing || { id, uid: takeUid(state), gid: p.gid };
+        const target = existing || { id, uid: takeUid(state) };
         target.kind = p.kind || 'scratch';
         target.title = p.title || '';
         target.game = p.game;
+        target.gid = p.gid;
         target.aid = p.aid;
         target.tree = p.tree || createTree();
         target.cursorPath = [];

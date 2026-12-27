@@ -22,7 +22,8 @@ import { toWire } from '../../model/gameTree';
 import { variantKey } from '../../board/boardGeometry';
 import { writeRecovery, clearRecovery, moveRecovery } from './recovery';
 
-const SAVABLE = new Set(['analysis', 'scratch']);
+// A loaded game can only be saved once it was edited, and then as a new analysis.
+const isSavable = (tab) => tab.kind !== 'game' || tab.dirty;
 
 const findTab = (docs, uid) => docs.tabs.find((t) => t.uid === uid) || null;
 
@@ -42,10 +43,10 @@ export default function useAnalysisSave() {
   const [loginOpen, setLoginOpen] = useState(false);
   const dialogTab = useSelector((s) => (dialog ? findTab(s.docs, dialog.tabUid) : null)) || activeTab;
 
-  const canSave = !!activeTab && SAVABLE.has(activeTab.kind);
+  const canSave = !!activeTab && isSavable(activeTab);
 
   const requestSave = useCallback(() => {
-    if (!activeTab || !SAVABLE.has(activeTab.kind)) return;
+    if (!activeTab || !isSavable(activeTab)) return;
     if (!authName) {
       writeRecovery(activeTab); // keep the work across the login bounce
       setLoginOpen(true);

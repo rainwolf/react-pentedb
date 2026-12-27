@@ -66,15 +66,15 @@ export default function Workbench() {
   const { canSave, requestSave, saveDialog, loginPrompt } = useAnalysisSave();
   useSaveShortcut(requestSave);
 
-  // Snapshot every dirty analysis/scratch tab on unload so a reload (or a bounce through
-  // login) never loses in-progress work; offered back via the restore dialog next visit.
+  // Snapshot every dirty tab on unload so a reload (or a bounce through login) never loses
+  // in-progress work; offered back via the restore dialog next visit.
   // Reads the store directly at unload time (not a render-synced ref) so a dispatch that
   // lands between the last render and the unload is still captured.
   const reduxStore = useStore();
   useEffect(() => {
     const onBeforeUnload = () => {
       for (const t of reduxStore.getState().docs.tabs) {
-        if (t.dirty && (t.kind === 'analysis' || t.kind === 'scratch')) writeRecovery(t);
+        if (t.dirty) writeRecovery(t);
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
