@@ -7,8 +7,8 @@
 //
 // Discipline (brief): ONE request in flight at a time — Hint is disabled while pending and the
 // board is locked (BoardPane reads `thinking`); every rejection is caught — a `cancelled` one is
-// silent (navigation/tab switch), a crash is a visible, retryable error. Leaving the panel while
-// a request is pending cancels it (cleanup effect).
+// silent (navigation/tab switch), a crash is a visible, retryable error. Leaving the panel or the
+// position a request was made for cancels it and unlocks the board.
 //
 // NOTE (wasm-ai-contract.md §6): the engine returns only a move — there is no evaluation score
 // or live "thinking" feed to show. Copy says "suggestion", never "eval". Do not fabricate one.
@@ -31,10 +31,11 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 
-import { selectActivePosition, applyMove } from '../../model/docSlice';
+import { selectActivePosition } from '../../model/docSlice';
 import { variantKey, gridSizeForGame } from '../../board/boardGeometry';
 import { moveLabel } from '../explorer/StatsRows';
 import { buildBoardGame } from '../viewer/boardGameFactory';
+import { playCells, samePosition } from '../viewer/moveEntry';
 import { getAiCapability, requestMove, cancel } from './aiClient';
 import {
   positionSig,
@@ -83,26 +84,31 @@ export default function AiPanel() {
   const activeSig = positionSig(activePos);
   const suggestionActive = !!(suggestion && suggestion.sig === activeSig);
 
-  // Mirror `thinking` into a ref so the unmount cleanup (a stable [] effect) can read the LIVE
-  // busy state without re-subscribing on every status change.
-  const thinkingRef = useRef(false);
-  useEffect(() => {
-    thinkingRef.current = thinking;
-  }, [thinking]);
+  // The request in flight, { seen: its position }, or null. Only the current request may touch the
+  // store: a cancelled one settles later, when another search may already hold the lock.
+  const requestRef = useRef(null);
 
   // Dedup guard for the play-vs-AI effect: the exact position we last fired a reply for. Stops
   // React re-renders / StrictMode double-invokes from launching a second request for one turn.
   const answeredSigRef = useRef(null);
 
-  // Tab switch / navigation away while a search is running: abort it so a stale reply can never
-  // land in a document the user has left. (aiClient.cancel rejects the in-flight promise with
-  // err.cancelled, which our .catch treats silently.)
-  useEffect(
-    () => () => {
-      if (thinkingRef.current) cancel();
-    },
-    []
-  );
+  // Cancel the running search, if any, and unlock the board. The position it was for counts as
+  // unanswered again.
+  const abandonRequest = useCallback(() => {
+    if (!requestRef.current) return;
+    requestRef.current = null;
+    answeredSigRef.current = null;
+    cancel();
+    dispatch(requestCancelled());
+  }, [dispatch]);
+
+  useEffect(() => abandonRequest, [abandonRequest]); // panel unmount
+
+  // Cursor move, tab switch or close, or a save that re-keyed the tab. Play vs AI then asks again
+  // by itself if the AI is to move in the now active position.
+  useEffect(() => {
+    if (requestRef.current && !samePosition(activePos, requestRef.current.seen)) abandonRequest();
+  }, [activePos, abandonRequest]);
 
   const onError = useCallback(
     (err) => {
@@ -119,35 +125,49 @@ export default function AiPanel() {
     [dispatch]
   );
 
+  // Ask the engine for a move at `seen`; `onReply` gets the cells unless the request was abandoned.
+  const ask = useCallback(
+    (seen, onReply) => {
+      const request = { seen };
+      requestRef.current = request;
+      // Released before the handler runs, so applying the panel's own reply is not "leaving".
+      const ifCurrent = (handler) => (value) => {
+        if (requestRef.current !== request) return;
+        requestRef.current = null;
+        handler(value);
+      };
+      dispatch(thinkingStarted());
+      // Forward the RAW variant id (the engine owns id->rules mapping — aiClient contract).
+      requestMove({ game: seen.game, level, openingBook: openingBook ? 1 : 0, moves: seen.moves }).then(
+        ifCurrent(({ moves: cells }) => onReply(cells)),
+        ifCurrent(onError)
+      );
+    },
+    [level, openingBook, dispatch, onError]
+  );
+
   const onHint = useCallback(() => {
     if (!supported || thinking || !activePos) return;
-    const pos = activePos;
-    const sig = positionSig(pos); // bind the reply to THIS position
-    dispatch(thinkingStarted());
-    // Forward the RAW variant id (the engine owns id->rules mapping — aiClient contract).
-    requestMove({ game: pos.game, level, openingBook: openingBook ? 1 : 0, moves: pos.moves })
-      .then(({ moves: cells }) => dispatch(suggestionReceived({ game: pos.game, cells, sig })))
-      .catch(onError);
-  }, [supported, thinking, activePos, level, openingBook, dispatch, onError]);
+    ask(activePos, (cells) =>
+      dispatch(suggestionReceived({ game: activePos.game, cells, sig: positionSig(activePos) }))
+    );
+  }, [supported, thinking, activePos, ask, dispatch]);
 
   const onPlaySuggestion = useCallback(() => {
     // Guard against a stale suggestion (the position moved since it was computed) — never append
     // an old cell onto a different position.
     if (!suggestion || suggestion.sig !== activeSig) return;
-    suggestion.cells.forEach((c) => dispatch(applyMove(c))); // Connect6 pair = two appends
+    dispatch(playCells({ cells: suggestion.cells, seen: activePos }));
     dispatch(clearSuggestion());
-  }, [suggestion, activeSig, dispatch]);
+  }, [suggestion, activeSig, activePos, dispatch]);
 
   const onTogglePlay = useCallback(
     (on) => {
-      if (!on && thinkingRef.current) {
-        cancel();
-        dispatch(requestCancelled());
-      }
+      if (!on) abandonRequest();
       answeredSigRef.current = null; // re-arm so the current position can be answered at once
       dispatch(setPlayOn(on));
     },
-    [dispatch]
+    [dispatch, abandonRequest]
   );
 
   const onChooseColor = useCallback(
@@ -167,35 +187,21 @@ export default function AiPanel() {
     if (thinking) return; // single in-flight
     const g = buildBoardGame(activePos.game, activePos.moves);
     if (g.currentPlayer() !== play.aiPlayer) return; // human's turn — wait
-    const sig = `${activePos.game}:${activePos.moves.join('-')}`;
-    if (answeredSigRef.current === sig) return; // already answered this exact position
-    answeredSigRef.current = sig;
-    dispatch(thinkingStarted());
-    requestMove({
-      game: activePos.game,
-      level,
-      openingBook: openingBook ? 1 : 0,
-      moves: activePos.moves,
-    })
-      .then(({ moves: cells }) => {
-        // Apply the ENTIRE reply (two stones for Connect6) while status is still 'thinking',
-        // THEN clear busy — so the mid-pair position (still the AI's turn) can't re-enter this
-        // effect and fire a second request for the same turn.
-        cells.forEach((c) => dispatch(applyMove(c)));
-        dispatch(requestSettled());
-      })
-      .catch(onError);
-  }, [
-    play.on,
-    play.aiPlayer,
-    supported,
-    thinking,
-    activePos,
-    level,
-    openingBook,
-    dispatch,
-    onError,
-  ]);
+    if (answeredSigRef.current === activeSig) return; // already answered this exact position
+    answeredSigRef.current = activeSig;
+    ask(activePos, (cells) => {
+      // Apply the ENTIRE reply (two stones for Connect6) while status is still 'thinking',
+      // THEN clear busy — so the mid-pair position (still the AI's turn) can't re-enter this
+      // effect and fire a second request for the same turn.
+      const outcome = dispatch(playCells({ cells, seen: activePos }));
+      if (outcome === 'illegal') {
+        dispatch(requestFailed('The AI returned a move that cannot be played here.'));
+        return;
+      }
+      if (outcome === 'stale') answeredSigRef.current = null; // free to answer the now active position
+      dispatch(requestSettled());
+    });
+  }, [play.on, play.aiPlayer, supported, thinking, activePos, activeSig, ask, dispatch]);
 
   // ---- render -------------------------------------------------------------------------------
   if (!activePos) {

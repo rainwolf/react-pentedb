@@ -26,7 +26,7 @@ const initialState = {
 // The identity of a board position a suggestion was computed for: variant + the exact line to the
 // cursor. A suggestion is valid only while the active position still equals this; after any
 // navigation (navNext/navPrev/node click) the ghost + clickable chip must vanish so an old cell is
-// never appended onto a different position (onPlaySuggestion has no legality check).
+// never appended onto a different position.
 export function positionSig(pos) {
   return pos ? `${pos.game}:${(pos.moves || []).join('-')}` : '';
 }

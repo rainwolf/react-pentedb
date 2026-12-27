@@ -18,7 +18,7 @@ import { useDispatch, useSelector } from 'react-redux';
 
 import { usePingQuery } from '../../app/api';
 import usePositionStats from './usePositionStats';
-import { applyMove } from '../../model/docSlice';
+import { playCells } from '../viewer/moveEntry';
 import {
   selectScope,
   selectEffectiveScope,
@@ -46,16 +46,17 @@ function BoardHeatData() {
   // Board → list hover (symmetric with the list → board direction StatsRows already drives) and
   // click-to-play, both keyed by the disc's LOCAL move (data-canonical). Enabling pointer events
   // on a disc would otherwise swallow the board's own click on that empty candidate cell, so the
-  // disc's onClick restores click-to-play: applyMove(localMove) directly — the disc already knows
-  // its local move, so NO inverse-symmetry mapping and the display cell is never used.
+  // disc's onClick restores click-to-play with its local move directly, so NO inverse-symmetry
+  // mapping and the display cell is never used. The discs outlive their position by the debounce,
+  // so a second quick click is stale and plays nothing.
   const handleEnter = useCallback((cell) => dispatch(setHeatHoverCell(cell)), [dispatch]);
   const handleLeave = useCallback(() => dispatch(setHeatHoverCell(null)), [dispatch]);
   const handleClick = useCallback(
     (cell) => {
-      dispatch(applyMove(cell));
+      dispatch(playCells({ cells: [cell], seen: pos }));
       dispatch(setHeatHoverCell(null));
     },
-    [dispatch]
+    [dispatch, pos]
   );
 
   // Same effective-scope coercion the ExplorerPanel uses, so the position-stats arg is identical

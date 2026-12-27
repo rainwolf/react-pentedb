@@ -39,5 +39,8 @@ export default function useDebouncedPosition(delay = 150) {
   // game/grid, so serving the old game's position would paint its heat/rows on the wrong board.
   // (Moves within one game still lag, as before.)
   if (debounced && pos && debounced.game !== pos.game) return pos;
+  // Same line under another tab id (a save re-keyed the tab, or a tab switch): nothing to debounce,
+  // and playCells would reject the old id.
+  if (debounced && pos && debounced.tabId !== pos.tabId && positionKey(debounced) === key) return pos;
   return debounced;
 }

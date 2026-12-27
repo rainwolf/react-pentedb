@@ -15,7 +15,7 @@
 //
 // CANONICAL vs DISPLAY. Everything that leaves this panel toward the model is canonical: the
 // position-stats query uses the canonical line (selectActivePosition().moves, via the debounce
-// hook), a row click dispatches applyMove(canonicalCell), and onHover writes the canonical cell
+// hook), a row click plays the canonical cell (playCells), and onHover writes the canonical cell
 // into the ui slice. Moves coming BACK from the query (nextMoves[].move, via StatsRows) are
 // already in that same local/canonical orientation — the server pre-rotates them before
 // responding (see api.js) — so nothing here re-rotates them. The response's top-level `rotation`
@@ -48,7 +48,7 @@ import {
   setHeatHoverCell,
   setExplorerSort,
 } from '../../app/uiSlice';
-import { applyMove } from '../../model/docSlice';
+import { playCells } from '../viewer/moveEntry';
 import { gridSizeForGame } from '../../board/boardGeometry';
 import PanelError from '../../shell/PanelError';
 import useDebouncedPosition from './useDebouncedPosition';
@@ -140,10 +140,10 @@ export default function ExplorerPanel() {
 
   const handleSelect = useCallback(
     (cell) => {
-      dispatch(applyMove(cell)); // canonical cell — NEVER a display/rotated cell
+      dispatch(playCells({ cells: [cell], seen: pos })); // canonical cell — NEVER a display/rotated cell
       dispatch(setHeatHoverCell(null));
     },
-    [dispatch]
+    [dispatch, pos]
   );
 
   // Hovering a row lifts the canonical cell into the ui slice; BoardHeatOverlay reads it and

@@ -15,7 +15,14 @@ import { Provider } from 'react-redux';
 import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
-import docsReducer, { openTab, navPrev, selectActivePosition } from '../../model/docSlice';
+import docsReducer, {
+  openTab,
+  activateTab,
+  closeTab,
+  markSaved,
+  navPrev,
+  selectActivePosition,
+} from '../../model/docSlice';
 import { createTree, addMove } from '../../model/gameTree';
 
 // The ONLY seam to the engine. Keep getAiCapability real (pure), stub the async surface.
@@ -38,6 +45,8 @@ import aiReducer from './aiSlice';
 import AiPanel from './AiPanel';
 // eslint-disable-next-line import/first
 import AiGhostOverlay from './AiGhostOverlay';
+// eslint-disable-next-line import/first
+import useKeyboardNav from '../viewer/useKeyboardNav';
 
 const theme = createTheme();
 
@@ -266,5 +275,166 @@ describe('AiPanel — cancellation', () => {
     expect(screen.getByTestId('ai-thinking')).toBeTruthy();
     unmount();
     expect(cancel).toHaveBeenCalled();
+  });
+});
+
+// ===================================================================================
+// Leaving the position a request was made for
+// ===================================================================================
+describe('AiPanel — leaving the position while a request runs', () => {
+  function PanelWithKeyboard() {
+    useKeyboardNav();
+    return <AiPanel />;
+  }
+
+  // Tab 't' on `moves` (active) next to tab 'other' on `otherMoves`.
+  function makeTwoTabStore(moves, otherMoves) {
+    const store = makeStore(moves, moves.map(() => 0), 1);
+    const { tree, path } = treeFromLine(otherMoves);
+    store.dispatch(openTab({ id: 'other', kind: 'scratch', title: 'O', game: 1, tree, cursorPath: path }));
+    store.dispatch(activateTab('t'));
+    return store;
+  }
+
+  // Each requestMove call gets its own deferred reply.
+  function holdReplies() {
+    const replies = [];
+    requestMove.mockImplementation(() => {
+      const d = deferred();
+      replies.push(d);
+      return d.promise;
+    });
+    return replies;
+  }
+
+  const clickOn = (testId) =>
+    act(async () => {
+      fireEvent.click(screen.getByTestId(testId));
+    });
+  const run = (fn) =>
+    act(async () => {
+      fn();
+    });
+  const line = (store) => selectActivePosition(store.getState()).moves;
+  const nodeCounts = (store) => store.getState().docs.tabs.map((tab) => tab.tree.nextId);
+
+  const HUMAN_TO_MOVE = [180, 181];
+  const AI_TO_MOVE = [180, 181, 182];
+
+  test.each([
+    ['a tab switch', (store) => store.dispatch(activateTab('other'))],
+    ['ArrowLeft', () => fireEvent.keyDown(window, { key: 'ArrowLeft' })],
+  ])('Play vs AI: after %s the reply lands nowhere and the board unlocks', async (_, leave) => {
+    const replies = holdReplies();
+    const store = makeTwoTabStore(AI_TO_MOVE, HUMAN_TO_MOVE);
+    renderWith(store, <PanelWithKeyboard />);
+    await clickOn('ai-play-toggle');
+    expect(screen.getByTestId('ai-thinking')).toBeTruthy();
+    const before = nodeCounts(store);
+
+    await run(() => leave(store));
+    await run(() => replies[0].resolve({ moves: [200] }));
+
+    expect(nodeCounts(store)).toEqual(before);
+    expect(line(store)).toEqual(HUMAN_TO_MOVE);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('ai-thinking')).toBeNull();
+    expect(requestMove).toHaveBeenCalledTimes(1);
+  });
+
+  test('closing the tab cancels the request and unlocks the board', async () => {
+    holdReplies();
+    const store = makeTwoTabStore(AI_TO_MOVE, HUMAN_TO_MOVE);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await run(() => store.dispatch(closeTab('t')));
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(store.getState().ai.status).toBe('idle');
+  });
+
+  test('a Hint is cancelled by a cursor move', async () => {
+    const replies = holdReplies();
+    const store = makeTwoTabStore(AI_TO_MOVE, HUMAN_TO_MOVE);
+    renderWith(store, <PanelWithKeyboard />);
+    await clickOn('ai-hint');
+    await run(() => fireEvent.keyDown(window, { key: 'ArrowLeft' }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('ai-thinking')).toBeNull();
+    await run(() => replies[0].resolve({ moves: [200] }));
+    expect(screen.queryByTestId('ai-suggestion-chip')).toBeNull();
+  });
+
+  test('the panel unmounting unlocks the board', async () => {
+    holdReplies();
+    const store = makeStore([180], [0], 1);
+    const { unmount } = renderWith(store, <AiPanel />);
+    await clickOn('ai-hint');
+    unmount();
+    expect(store.getState().ai.status).toBe('idle');
+  });
+
+  test("the panel's own reply does not count as leaving", async () => {
+    const replies = holdReplies();
+    const store = makeTwoTabStore(AI_TO_MOVE, HUMAN_TO_MOVE);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await run(() => replies[0].resolve({ moves: [200] }));
+    expect(line(store)).toEqual([...AI_TO_MOVE, 200]);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(requestMove).toHaveBeenCalledTimes(1);
+  });
+
+  test("a cancelled request's rejection does not unlock the board for the search that replaced it", async () => {
+    const replies = holdReplies();
+    cancel.mockImplementation(() => replies[0].reject(Object.assign(new Error('cancelled'), { cancelled: true })));
+    const store = makeTwoTabStore(AI_TO_MOVE, [180]);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await run(() => store.dispatch(activateTab('other'))); // the AI is to move here as well
+    expect(requestMove).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('ai-thinking')).toBeTruthy();
+    await run(() => replies[1].resolve({ moves: [200] }));
+    expect(line(store)).toEqual([180, 200]);
+  });
+
+  test('saving a scratch tab during a search re-keys it; the AI still answers', async () => {
+    const replies = holdReplies();
+    const store = makeStore([180], [0], 1);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await run(() => store.dispatch(markSaved({ aid: 7 })));
+    await run(() => replies.at(-1).resolve({ moves: [200] }));
+    expect(store.getState().docs.activeTabId).toBe('a:7');
+    expect(line(store)).toEqual([180, 200]);
+    expect(screen.queryByTestId('ai-thinking')).toBeNull();
+  });
+
+  test('a reply that beats the re-render is dropped, and the now active position is answered', async () => {
+    const replies = holdReplies();
+    const store = makeTwoTabStore(AI_TO_MOVE, [180]);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await act(async () => {
+      store.dispatch(activateTab('other'));
+      replies[0].resolve({ moves: [200] });
+      await replies[0].promise;
+      await Promise.resolve();
+      expect(line(store)).toEqual([180]);
+    });
+    expect(cancel).not.toHaveBeenCalled(); // the reply was in before the panel saw the switch
+    expect(requestMove).toHaveBeenLastCalledWith(expect.objectContaining({ moves: [180] }));
+    await run(() => replies[1].resolve({ moves: [201] }));
+    expect(line(store)).toEqual([180, 201]);
+    expect(screen.queryByTestId('ai-thinking')).toBeNull();
+  });
+
+  test('an unplayable reply is reported and unlocks the board', async () => {
+    requestMove.mockResolvedValue({ moves: [180] }); // occupied
+    const store = makeStore([180], [0], 1);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    expect(line(store)).toEqual([180]);
+    expect(screen.getByTestId('ai-error')).toBeTruthy();
+    expect(screen.queryByTestId('ai-thinking')).toBeNull();
   });
 });

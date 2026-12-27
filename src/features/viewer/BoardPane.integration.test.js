@@ -51,6 +51,44 @@ function rectFor(container, displayCell) {
 
 afterEach(() => cleanup());
 
+describe('BoardPane + real Board — touch tap-confirm', () => {
+  // Staging player 1 on 183 captures 181 and 182 in the preview, so both look empty there.
+  const LINE = [180, 181, 100, 182];
+
+  function renderStaged(cell) {
+    const store = makeStore(LINE, [0, 0, 0, 0]);
+    const { container } = renderWith(store, <BoardPane pointerCoarse />);
+    const tap = (c) => fireEvent.click(rectFor(container, c));
+    tap(cell);
+    return { store, tap };
+  }
+
+  test('a cell that only looks empty because of the staged stone cannot be staged over a real stone', () => {
+    const { store, tap } = renderStaged(183);
+    tap(181);
+    expect(screen.getByTestId('board-pane').getAttribute('data-shake')).toBe('true');
+
+    fireEvent.click(screen.getByLabelText('Confirm move')); // the staged stone is still 183
+    expect(selectActivePosition(store.getState()).moves).toEqual([...LINE, 183]);
+  });
+
+  test('the staged stone still moves to another free cell', () => {
+    const { store, tap } = renderStaged(183);
+    tap(220);
+    fireEvent.click(screen.getByLabelText('Confirm move'));
+    expect(selectActivePosition(store.getState()).moves).toEqual([...LINE, 220]);
+  });
+
+  test('a staged stone does not follow the user to another tab on the same line', () => {
+    const { store } = renderStaged(183);
+    const { tree } = treeFromLine(LINE);
+    act(() => {
+      store.dispatch(openTab({ id: 'other', kind: 'scratch', title: 'O', game: 1, tree, cursorPath: [0, 0, 0, 0] }));
+    });
+    expect(screen.queryByLabelText('Confirm move')).toBeNull();
+  });
+});
+
 describe('BoardPane + real Board — rotation-aware move input', () => {
   test('a click on the rotated board stores the CANONICAL cell and paints the stone under the cursor', () => {
     const store = makeStore([180], [0]); // one centre stone; the centre is rotation-invariant

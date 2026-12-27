@@ -387,7 +387,7 @@ export const selectActivePosition = createSelector(
   [selectActiveTab, selectActiveTabTree, selectActiveTabCursorPath],
   (t, tree, cursorPath) => {
     if (!t) return null;
-    return { game: t.game, moves: lineTo(tree, cursorPath), cursorPath };
+    return { tabId: t.id, game: t.game, moves: lineTo(tree, cursorPath), cursorPath };
   }
 );
 
