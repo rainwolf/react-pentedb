@@ -7,7 +7,7 @@ import { Provider } from 'react-redux';
 import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
-import docsReducer, { openTab, closeTab } from '../../model/docSlice';
+import docsReducer, { openTab, closeTab, markSaved } from '../../model/docSlice';
 import uiReducer from '../../app/uiSlice';
 import { createTree, addMove } from '../../model/gameTree';
 import gaReducer, { finished, selectGameAnalysis } from './gameAnalysisSlice';
@@ -283,6 +283,24 @@ describe('GameAnalysisPanel', () => {
     fireEvent.click(screen.getByTestId('ga-run'));
     act(() => {
       store.dispatch(closeTab('t'));
+    });
+    expect(pool.dispose).toHaveBeenCalled();
+    expect(selectGameAnalysis(store.getState()).status).toBe('cancelled');
+  });
+
+  test('a save re-keys the analysed tab; the run goes on and still ends with that tab', () => {
+    runGame.mockReturnValue(new Promise(() => {}));
+    const store = makeStore();
+    mount(store);
+    fireEvent.click(screen.getByTestId('ga-run'));
+    act(() => {
+      store.dispatch(markSaved({ tab: store.getState().docs.tabs[0], aid: 42, name: 'Saved' }));
+    });
+    expect(store.getState().docs.tabs[0].id).toBe('a:42');
+    expect(screen.getByTestId('ga-progress')).toBeTruthy();
+    expect(pool.dispose).not.toHaveBeenCalled();
+    act(() => {
+      store.dispatch(closeTab('a:42'));
     });
     expect(pool.dispose).toHaveBeenCalled();
     expect(selectGameAnalysis(store.getState()).status).toBe('cancelled');
