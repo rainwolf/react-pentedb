@@ -491,3 +491,45 @@ describe('AiPanel — play vs AI once the game is won', () => {
     expect(requestMove).toHaveBeenCalledWith(expect.objectContaining({ moves: WON }));
   });
 });
+
+// ===================================================================================
+// Which positions the AI answers
+// ===================================================================================
+describe('AiPanel — play vs AI turn bookkeeping', () => {
+  test("changing the AI's colour during its search cancels it and drops the reply", async () => {
+    const replies = holdReplies();
+    const store = makeStore([180], [0], 1);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle'); // the AI, second, is to move
+    await clickOn('ai-color-first');
+    await run(() => replies[0].resolve({ moves: [200] }));
+    expect(line(store)).toEqual([180]);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('ai-thinking')).toBeNull();
+    expect(requestMove).toHaveBeenCalledTimes(1);
+  });
+
+  test("changing the AI's colour leaves a running Hint alone", async () => {
+    const replies = holdReplies();
+    renderWith(makeStore([180, 181], [0, 0], 1), <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await clickOn('ai-hint');
+    await clickOn('ai-color-first');
+    expect(cancel).not.toHaveBeenCalled();
+    await run(() => replies[0].resolve({ moves: [200] }));
+    expect(requestMove).toHaveBeenCalledTimes(2); // the AI's own turn follows the Hint
+  });
+
+  test('abandoning a Hint does not make the AI answer a position it already answered', async () => {
+    const replies = holdReplies();
+    const store = makeStore([180], [0], 1);
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await run(() => replies[0].resolve({ moves: [200] }));
+    await clickOn('ai-hint');
+    await run(() => store.dispatch(navPrev())); // back to the position the AI answered
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(requestMove).toHaveBeenCalledTimes(2); // the reply and the Hint, nothing more
+    expect(screen.queryByTestId('ai-thinking')).toBeNull();
+  });
+});

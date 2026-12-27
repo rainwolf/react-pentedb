@@ -94,20 +94,21 @@ export default function AiPanel() {
     [play.on, supported, activePos]
   );
 
-  // The request in flight, { seen: its position }, or null. Only the current request may touch the
-  // store: a cancelled one settles later, when another search may already hold the lock.
+  // The request in flight, { seen: its position, forPlay: whether it is the AI's own turn rather
+  // than a Hint }, or null. Only the current request may touch the store: a cancelled one settles
+  // later, when another search may already hold the lock.
   const requestRef = useRef(null);
 
   // Dedup guard for the play-vs-AI effect: the exact position we last fired a reply for. Stops
   // React re-renders / StrictMode double-invokes from launching a second request for one turn.
   const answeredSigRef = useRef(null);
 
-  // Cancel the running search, if any, and unlock the board. The position it was for counts as
-  // unanswered again.
+  // Cancel the running search, if any, and unlock the board. If it was the AI's turn, its position
+  // counts as unanswered again; a Hint says nothing about what the AI has answered.
   const abandonRequest = useCallback(() => {
     if (!requestRef.current) return;
+    if (requestRef.current.forPlay) answeredSigRef.current = null;
     requestRef.current = null;
-    answeredSigRef.current = null;
     cancel();
     dispatch(requestCancelled());
   }, [dispatch]);
@@ -137,8 +138,8 @@ export default function AiPanel() {
 
   // Ask the engine for a move at `seen`; `onReply` gets the cells unless the request was abandoned.
   const ask = useCallback(
-    (seen, onReply) => {
-      const request = { seen };
+    ({ seen, forPlay }, onReply) => {
+      const request = { seen, forPlay };
       requestRef.current = request;
       // Released before the handler runs, so applying the panel's own reply is not "leaving".
       const ifCurrent = (handler) => (value) => {
@@ -157,7 +158,7 @@ export default function AiPanel() {
 
   const onHint = useCallback(() => {
     if (!supported || thinking || !activePos) return;
-    ask(activePos, (cells) =>
+    ask({ seen: activePos, forPlay: false }, (cells) =>
       dispatch(suggestionReceived({ game: activePos.game, cells, sig: positionSig(activePos) }))
     );
   }, [supported, thinking, activePos, ask, dispatch]);
@@ -182,10 +183,11 @@ export default function AiPanel() {
   const onChooseColor = useCallback(
     (value) => {
       if (value == null) return;
+      if (requestRef.current?.forPlay) abandonRequest(); // its reply is for the old colour
       answeredSigRef.current = null; // colour change may hand the current turn to the AI
       dispatch(setAiPlayer(value));
     },
-    [dispatch]
+    [dispatch, abandonRequest]
   );
 
   // Play-vs-AI auto-answer. Watches the settled position; when it is the AI's turn (per the
@@ -198,7 +200,7 @@ export default function AiPanel() {
     if (g.currentPlayer() !== play.aiPlayer) return; // human's turn — wait
     if (answeredSigRef.current === activeSig) return; // already answered this exact position
     answeredSigRef.current = activeSig;
-    ask(activePos, (cells) => {
+    ask({ seen: activePos, forPlay: true }, (cells) => {
       // Apply the ENTIRE reply (two stones for Connect6) while status is still 'thinking',
       // THEN clear busy — so the mid-pair position (still the AI's turn) can't re-enter this
       // effect and fire a second request for the same turn.
