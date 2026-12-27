@@ -253,6 +253,25 @@ describe.each([
       expect(w.activeId).toBe('go');
     });
 
+    test.each([
+      ['/p/19', 19, [3, 4]],
+      ['/p/5', 5, [180, 199]],
+    ])('%s opens a new tab rather than rewind a tab that has moves', (path, game, moves) => {
+      const w = world(path, { tabs: [scratch(game, moves, 'played')] });
+      expect(w.tabs).toHaveLength(2);
+      expect(w.tabs[0].cursorPath).toEqual([0, 0]);
+      expect(w.activeId).not.toBe('played');
+      expect(mainline(w.active.tree)).toEqual(moves.slice(0, w.line.length));
+      expect(w.line).toEqual(game === 5 ? [180] : []);
+    });
+
+    test('/p/19 reuses a tab with moves whose cursor is at its start', () => {
+      const w = world('/p/19', { tabs: [scratch(19, [3, 4], 'go'), navTo([]), gameTab(1)] });
+      expect(w.tabs).toHaveLength(2);
+      expect(w.activeId).toBe('go');
+      expect(mainline(w.active.tree)).toEqual([3, 4]);
+    });
+
     test('/p/5 opens the fresh board of a forced-centre variant, at its full URL', () => {
       const w = world('/p/5');
       expect(w.line).toEqual([180]);

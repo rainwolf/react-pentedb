@@ -119,7 +119,8 @@ function resolve(target, docs) {
   const scratchTabs = candidates.filter((t) => t.game === game && !documentRefOfTab(t));
   const exact = scratchTabs.find((t) => sameLine(currentLine(t), cells));
   if (exact) return { tab: exact };
-  const containing = scratchTabs.find((t) => findLine(t.tree, cells));
+  // Every tab contains the fresh board: finding it there would rewind a tab that has moves.
+  const containing = target.cells.length > 0 && scratchTabs.find((t) => findLine(t.tree, cells));
   if (containing) return { tab: containing, cursorPath: findLine(containing.tree, cells) };
   const { tree, path } = buildTreeFromMoves(cells);
   return {
