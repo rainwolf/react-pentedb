@@ -5,8 +5,8 @@ import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
-import { openTab, activateTab, closeTab } from '../../model/docSlice';
-import { mainline } from '../../model/gameTree';
+import { openTab, activateTab, closeTab, navLast } from '../../model/docSlice';
+import { mainline, toWire } from '../../model/gameTree';
 import { buildTreeFromMoves } from '../../shell/gameTab';
 import { ThemeModeProvider } from '../../shell/theme';
 import AppRoutes from '../../app/router';
@@ -148,4 +148,14 @@ describe('ExportMenu', () => {
     expect(isDisabled('PGN')).toBe(false);
     expect(server.count('/api/db/analyses/3')).toBe(0);
   });
+});
+
+test('an analysis with a line the board cannot replay opens and can be walked', async () => {
+  const tree = buildTreeFromMoves([60, 61, 361, 361, 100]).tree; // 100: no stone to mark as dead
+  server.reply('/api/db/analyses/7', { aid: 7, name: 'Study', game: 19, tree: toWire(tree) });
+  renderUi(<MemoryRouter initialEntries={['/a/7']} useTransitions={false}><AppRoutes /></MemoryRouter>);
+  await waitFor(() => expect(tabById('a:7')).toBeDefined());
+  act(() => { store.dispatch(navLast()); });
+  expect(screen.getByTestId('board-stub')).toBeTruthy();
+  expect(tabById('a:7').cursorPath).toEqual([0, 0, 0, 0]);
 });

@@ -22,6 +22,7 @@ import {
   deleteBranch as gtDeleteBranch,
 } from './gameTree';
 import { firstMoveMustBeCenter, centerCell, forcedOpening } from '../board/boardGeometry';
+import { firstUnplayable, isPlayable } from '../board/playable';
 
 const initialState = { tabs: [], activeTabId: null, seq: 1, nextUid: 1 };
 
@@ -42,7 +43,17 @@ function pathHasPrefix(path, prefix) {
   return true;
 }
 
-// Cycle the cursor among the current node's siblings by `dir` (+1 next, -1 prev), wrapping.
+// The part of `path` that the board can replay. A tree comes from a file or the server and can hold a
+// line that it cannot, and every view replays the line to the cursor. So the cursor stops before such
+// a move; the tree keeps it, for the user to see and delete.
+function playablePath(t, path) {
+  if (t.game == null) return path;
+  const end = firstUnplayable(t.game, lineTo(t.tree, path));
+  return end === -1 ? path : path.slice(0, end);
+}
+
+// Cycle the cursor among the current node's siblings by `dir` (+1 next, -1 prev), wrapping, and
+// passing over those the board cannot replay.
 function cycleSibling(state, dir) {
   const t = activeTab(state);
   if (!t || t.cursorPath.length === 0) return; // root has no siblings
@@ -51,8 +62,13 @@ function cycleSibling(state, dir) {
   if (!parent || parent.kids.length < 2) return;
   const count = parent.kids.length;
   const idx = t.cursorPath[t.cursorPath.length - 1];
-  const nextIdx = (idx + dir + count) % count;
-  t.cursorPath = [...parentPath, nextIdx];
+  for (let step = 1; step < count; step++) {
+    const path = [...parentPath, (idx + dir * step + count) % count];
+    if (playablePath(t, path) === path) {
+      t.cursorPath = path;
+      return;
+    }
+  }
 }
 
 // Forced centre opener. For variants whose first move is fixed (see boardGeometry), a tab's
@@ -62,7 +78,9 @@ function cycleSibling(state, dir) {
 function enforceOpening(t) {
   if (!t || t.game == null || !firstMoveMustBeCenter(t.game)) return;
   if (t.tree.root.kids.length === 0) t.tree = addMove(t.tree, [], centerCell(t.game)).tree;
-  if (t.cursorPath.length === 0) t.cursorPath = [0];
+  if (t.cursorPath.length > 0) return;
+  const first = t.tree.root.kids.findIndex((k) => isPlayable(t.game, k.m));
+  if (first !== -1) t.cursorPath = [first];
 }
 
 // True when `path` addresses the protected forced-centre opening stone of `tab` (not deletable):
@@ -114,6 +132,7 @@ const docSlice = createSlice({
           cursorPath: p.cursorPath || [],
           dirty: false,
         };
+        tab.cursorPath = playablePath(tab, tab.cursorPath);
         enforceOpening(tab);
         state.tabs.push(tab);
         state.activeTabId = id;
@@ -158,7 +177,7 @@ const docSlice = createSlice({
     navTo(state, action) {
       const t = activeTab(state);
       if (!t) return;
-      t.cursorPath = action.payload;
+      t.cursorPath = playablePath(t, action.payload);
       enforceOpening(t);
     },
 
@@ -166,7 +185,7 @@ const docSlice = createSlice({
       const t = activeTab(state);
       if (!t) return;
       const node = nodeAt(t.tree, t.cursorPath);
-      if (node && node.kids.length) t.cursorPath = [...t.cursorPath, 0];
+      if (node && node.kids.length) t.cursorPath = playablePath(t, [...t.cursorPath, 0]);
     },
 
     navPrev(state) {
@@ -192,7 +211,7 @@ const docSlice = createSlice({
         path.push(0);
         node = node.kids[0];
       }
-      t.cursorPath = path;
+      t.cursorPath = playablePath(t, path);
     },
 
     navSiblingUp(state) {
