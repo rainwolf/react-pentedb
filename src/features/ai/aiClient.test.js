@@ -34,9 +34,7 @@ beforeEach(() => {
 });
 
 describe('getAiCapability', () => {
-  // Every supported id -> its odd engine base. 2->1 (NOT 2): the odd-base collapse
-  // treats 2 as Speed-Pente's base; the literal-2->Keryo quirk lives in the engine,
-  // not here (see wasm-ai-contract.md §5).
+  // Every supported id -> its odd engine base.
   const supported = [
     [1, 1], [2, 1], [3, 3], [4, 3],
     [11, 11], [12, 11], [13, 13], [14, 13],
@@ -79,11 +77,9 @@ describe('requestMove', () => {
     expect(msg.aiBase.endsWith('/ai/')).toBe(true);
   });
 
-  it('passes the RAW game id through (no JS-side normalization)', () => {
+  it('forwards the opening book switched off', () => {
     const client = createAiClient(factory);
-    // 4 must NOT be pre-normalized to 3 in JS; the engine does that itself.
-    client.requestMove({ game: 4, level: 1, openingBook: 0, moves: [180] }).catch(() => {});
-    expect(FakeWorker.instances[0].posted[0].game).toBe(4);
+    client.requestMove({ game: 1, level: 1, openingBook: 0, moves: [180] }).catch(() => {});
     expect(FakeWorker.instances[0].posted[0].openingBook).toBe(0);
   });
 
@@ -133,6 +129,24 @@ describe('requestMove', () => {
     w._reply({ type: 'result', id: m1.id, move: 44 });
     await expect(p1).resolves.toEqual({ moves: [44] });
     await expect(p2).resolves.toEqual({ moves: [55] });
+  });
+});
+
+describe('engine game id', () => {
+  // The engine reads a literal 2 as Keryo-Pente, so Speed Pente must reach it as 1.
+  const engineIds = [
+    [1, 1], [2, 1], [3, 3], [4, 3],
+    [11, 11], [12, 11], [13, 13], [14, 13],
+    [15, 15], [16, 15], [25, 25], [26, 25],
+  ];
+  it.each(engineIds)('game %i is searched as %i by both request types', (game, engineId) => {
+    const client = createAiClient(factory);
+    client.requestMove({ game, level: 1, openingBook: 1, moves: [180] }).catch(() => {});
+    client.requestEval({ game, level: 1, moves: [180] }).catch(() => {});
+    expect(FakeWorker.instances[0].posted.map((m) => [m.type, m.game])).toEqual([
+      ['move', engineId],
+      ['eval', engineId],
+    ]);
   });
 });
 
