@@ -304,15 +304,17 @@ const docSlice = createSlice({
     // always pushes): if a tab with this id already exists — e.g. the '/' default scratch
     // tab (auto-id 'tab1') or the /a/:aid tab a dirty-reload just re-opened — REPLACE its
     // tree/cursor/metadata with the recovered (unsaved) copy and activate it, instead of
-    // pushing a duplicate id. Recovered work is unsaved, so the tab is left dirty.
+    // pushing a duplicate id. Without an id it opens a new tab. Recovered work is unsaved, so the
+    // tab is left dirty.
     restoreTab: {
       reducer(state, action) {
         const p = action.payload;
+        const id = p.id ?? `tab${state.seq}`;
         // Tabs opened from here on must not be given this id.
-        const autoId = /^tab(\d+)$/.exec(p.id);
+        const autoId = /^tab(\d+)$/.exec(id);
         if (autoId) state.seq = Math.max(state.seq, Number(autoId[1]) + 1);
-        const existing = state.tabs.find((t) => t.id === p.id);
-        const target = existing || { id: p.id, uid: takeUid(state), gid: p.gid };
+        const existing = state.tabs.find((t) => t.id === id);
+        const target = existing || { id, uid: takeUid(state), gid: p.gid };
         target.kind = p.kind || 'scratch';
         target.title = p.title || '';
         target.game = p.game;

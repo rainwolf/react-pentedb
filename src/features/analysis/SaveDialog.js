@@ -104,7 +104,7 @@ export function RecoveryDialog({ open, entries, onRestore, onDismiss }) {
         </Typography>
         <List dense>
           {list.map((e) => (
-            <ListItem key={e.id} disableGutters>
+            <ListItem key={e.key} disableGutters>
               <ListItemText primary={e.name || '(untitled)'} secondary={variantKey(e.game)} />
             </ListItem>
           ))}

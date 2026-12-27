@@ -11,7 +11,6 @@ import Typography from '@mui/material/Typography';
 import SaveIcon from '@mui/icons-material/Save';
 
 import { activateTab, closeTab, restoreTab } from '../model/docSlice';
-import { fromWire } from '../model/gameTree';
 import '../resources/board.css';
 
 import useRouteSync from './useRouteSync';
@@ -29,7 +28,7 @@ import useKeyboardNav from '../features/viewer/useKeyboardNav';
 import useSaveShortcut from '../features/analysis/useSaveShortcut';
 import useAnalysisSave from '../features/analysis/useAnalysisSave';
 import SaveDialog, { LoginPromptDialog, RecoveryDialog } from '../features/analysis/SaveDialog';
-import { writeRecovery, clearRecovery, readAllRecovery } from '../features/analysis/recovery';
+import { writeRecovery, discardRecovery, readAllRecovery, tabsToRestore } from '../features/analysis/recovery';
 
 const ExplorerPanel = React.lazy(() => import('../features/explorer/ExplorerPanel'));
 const SearchPanel = React.lazy(() => import('../features/search/SearchPanel'));
@@ -85,27 +84,12 @@ export default function Workbench() {
   // Read once on mount: any snapshots left by a previous visit are offered for restore.
   const [recoveries, setRecoveries] = useState(() => readAllRecovery());
   const dismissRecovery = () => {
-    recoveries.forEach((r) => clearRecovery(r.id));
+    recoveries.forEach(discardRecovery);
     setRecoveries([]);
   };
   const restoreRecovery = () => {
-    recoveries.forEach((r) => {
-      // restoreTab is idempotent on id: it replaces an existing tab (the '/' default
-      // scratch tab or a dirty-reloaded /a/:aid tab share the recovery's id) instead of
-      // pushing a duplicate. See docSlice.restoreTab.
-      dispatch(
-        restoreTab({
-          id: r.id,
-          kind: r.aid != null ? 'analysis' : 'scratch',
-          title: r.name,
-          game: r.game,
-          aid: r.aid != null ? r.aid : undefined,
-          tree: fromWire(r.tree),
-        })
-      );
-      clearRecovery(r.id);
-    });
-    setRecoveries([]);
+    tabsToRestore(recoveries).forEach((tab) => dispatch(restoreTab(tab)));
+    dismissRecovery();
   };
 
   const routeLoadError = useRouteSync();

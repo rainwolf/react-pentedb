@@ -146,7 +146,8 @@ describe('recovery (localStorage)', () => {
     expect(all[0].game).toBe(1);
     // wire form persisted; round-trips by structure
     expect(all[0].tree.v).toBe(1);
-    expect(window.localStorage.getItem(RECOVERY_PREFIX + 'tab1')).toBeTruthy();
+    expect(all[0].key.startsWith(RECOVERY_PREFIX)).toBe(true);
+    expect(window.localStorage.getItem(all[0].key)).toBeTruthy();
     clearRecovery('tab1');
     expect(readAllRecovery()).toHaveLength(0);
   });
