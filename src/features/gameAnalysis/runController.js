@@ -10,7 +10,7 @@ import { explainFlag } from './explain';
 import { started, progressed, finished, failed, cancelled } from './gameAnalysisSlice';
 
 let seq = 0;
-let active = null; // { runId, pool, dispatch, tabId }
+let active = null; // { runId, pool, dispatch, tabUid }
 
 function stop() {
   if (!active) return null;
@@ -25,13 +25,13 @@ export function cancelRun(dispatch) {
   if (prev) (dispatch || prev.dispatch)(cancelled({ runId: prev.runId }));
 }
 
-export function startRun(dispatch, { game, line, level, sig, tabId = null }) {
+export function startRun(dispatch, { game, line, level, sig, tabUid = null }) {
   stop(); // a replaced run's late dispatches carry its old runId and are ignored
   const winner = evaluateGame(game, line).winner;
   const toPly = winner ? line.length - 1 : line.length;
   const runId = ++seq;
   const pool = createAnalysisPool(poolSize(), defaultWorkerFactory);
-  const run = { runId, pool, dispatch, tabId };
+  const run = { runId, pool, dispatch, tabUid };
   active = run;
   dispatch(started({ runId, sig, total: Math.max(0, toPly - 2), level }));
 
@@ -81,10 +81,12 @@ export function startRun(dispatch, { game, line, level, sig, tabId = null }) {
   );
 }
 
-// Redux middleware: closing the analysed tab cancels its run.
-export const analysisCloseGuard = () => (next) => (action) => {
-  if (active && active.tabId != null && closeTab.match(action) && action.payload === active.tabId) {
-    cancelRun();
+// Redux middleware: closing the analysed tab cancels its run. The run knows the tab by uid, because a
+// save during the run changes the tab's id.
+export const analysisCloseGuard = ({ getState }) => (next) => (action) => {
+  if (active && active.tabUid != null && closeTab.match(action)) {
+    const closing = getState().docs.tabs.find((t) => t.id === action.payload);
+    if (closing?.uid === active.tabUid) cancelRun();
   }
   return next(action);
 };

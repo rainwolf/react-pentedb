@@ -67,7 +67,7 @@ export default function GameAnalysisPanel() {
   const running = mine && ga.status === 'running';
   const done = mine && ga.status === 'done';
 
-  const onRun = () => startRun(dispatch, { game, line, level: ga.level, sig, tabId: tab.id });
+  const onRun = () => startRun(dispatch, { game, line, level: ga.level, sig, tabUid: tab.uid });
   const onFlag = (flag) => {
     dispatch(navTo(Array(flag.ply + 1).fill(0)));
     const ex = ga.explanations[flag.ply];
