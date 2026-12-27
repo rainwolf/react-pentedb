@@ -104,14 +104,16 @@ export function readAllRecovery() {
 }
 
 // The restoreTab payloads that bring back `entries` (newest first). Two windows can have left
-// snapshots with the same tab id: the newest gets that id, the others become new scratch tabs.
+// snapshots with the same tab id: the newest gets that id, the others become new scratch tabs. So
+// does a snapshot of a tab in `openTabs` with unsaved work: restoring it there would replace that work.
 // Those come last, so that the id they are given is not one a later entry still claims.
-export function tabsToRestore(entries) {
+export function tabsToRestore(entries, openTabs = []) {
+  const unsaved = new Set(openTabs.filter((t) => t.dirty).map((t) => t.id));
   const originals = new Map();
   const copies = [];
   for (const entry of entries) {
     const content = { title: entry.name, game: entry.game, tree: fromWire(entry.tree) };
-    if (originals.has(entry.id)) {
+    if (originals.has(entry.id) || unsaved.has(entry.id)) {
       copies.push({ ...content, kind: 'scratch' });
     } else {
       originals.set(entry.id, {

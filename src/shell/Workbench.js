@@ -74,7 +74,7 @@ export default function Workbench() {
     setRecoveries([]);
   };
   const restoreRecovery = () => {
-    tabsToRestore(recoveries).forEach((tab) => dispatch(restoreTab(tab)));
+    tabsToRestore(recoveries, docs.tabs).forEach((tab) => dispatch(restoreTab(tab)));
     dismissRecovery();
   };
 

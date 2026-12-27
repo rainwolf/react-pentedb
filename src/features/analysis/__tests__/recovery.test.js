@@ -143,6 +143,17 @@ describe('unsaved work when access is lost', () => {
     await waitFor(() => expect(restoredLines()).toEqual([[180, 181]]));
   });
 
+  test('is not replaced by a restored snapshot with the same tab id when access returns', async () => {
+    await editThenLose({ ok: true, auth: 'me', dbAccess: false });
+    const [live] = store.getState().docs.tabs;
+    other.writeRecovery(tab(live.id, 'Theirs', [180, 200]));
+    server.reply(PING, ACCESS);
+    await askAgain();
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(restoredLines()).toEqual([[180, 181], [180, 200]]));
+    expect(store.getState().docs.tabs[0]).toMatchObject({ id: live.id, uid: live.uid });
+  });
+
   test('is still open, with nothing to restore, when access returns without leaving the page', async () => {
     await editThenLose({ ok: true, auth: 'me', dbAccess: false });
     server.reply(PING, ACCESS);
