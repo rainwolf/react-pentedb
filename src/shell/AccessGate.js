@@ -11,6 +11,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import { usePingQuery } from '../app/api';
 import { hasDbAccess, loginUrl, SUBSCRIPTIONS_URL } from '../features/auth/access';
+import useUnloadRecovery from '../features/analysis/useUnloadRecovery';
 import { useThemeModeContext } from './theme';
 import TopBar from './TopBar';
 
@@ -27,6 +28,7 @@ function GateCard({ children }) {
 export default function AccessGate() {
   const { data, isLoading, isError, refetch } = usePingQuery();
   const [mode, toggleTheme] = useThemeModeContext();
+  useUnloadRecovery();
 
   if (!isLoading && !isError && hasDbAccess(data)) return <Outlet />;
 
