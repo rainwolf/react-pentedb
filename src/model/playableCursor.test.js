@@ -30,6 +30,10 @@ describe('a line the board cannot replay', () => {
     expect(moves(run({ ...go, kind: 'game', cursorPath: badGoEnd }))).toEqual([60, 61, PASS, PASS]);
   });
 
+  test('the first bad move counts, also when an off-board one follows it', () => {
+    expect(moves(run({ game: GO, tree: buildTreeFromMoves([...BAD_GO, 999]).tree }, navLast()))).toEqual([60, 61, PASS, PASS]);
+  });
+
   test('an off-board move stops the cursor in any variant', () => {
     expect(moves(run({ game: 1, tree: buildTreeFromMoves([180, 999, 181]).tree }, navLast()))).toEqual([180]);
   });

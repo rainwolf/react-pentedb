@@ -44,6 +44,7 @@ export function cellToAlpha(cell, size = SIZE) {
 // delegates straight to cellToAlpha.
 export function formatMove(cell, size = SIZE) {
   if (cell == null) return '';
+  if (!Number.isInteger(cell) || cell < 0) return '?'; // a stored tree can hold anything
   if (cell >= size * size) return 'PASS';
   return cellToAlpha(cell, size);
 }

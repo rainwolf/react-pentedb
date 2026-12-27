@@ -150,8 +150,12 @@ describe('ExportMenu', () => {
   });
 });
 
-test('an analysis with a line the board cannot replay opens and can be walked', async () => {
-  const tree = buildTreeFromMoves([60, 61, 361, 361, 100]).tree; // 100: no stone to mark as dead
+test.each([
+  ['an empty point after two passes', 100],
+  ['an off-board cell', 999],
+  ['a negative cell', -1],
+])('an analysis with %s, which the board cannot replay, opens and can be walked', async (_what, cell) => {
+  const { tree } = buildTreeFromMoves([60, 61, 361, 361, cell]);
   server.reply('/api/db/analyses/7', { aid: 7, name: 'Study', game: 19, tree: toWire(tree) });
   renderUi(<MemoryRouter initialEntries={['/a/7']} useTransitions={false}><AppRoutes /></MemoryRouter>);
   await waitFor(() => expect(tabById('a:7')).toBeDefined());

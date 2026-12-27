@@ -16,15 +16,17 @@ export function isPlayable(game, cell) {
 // throws when there is none.
 export function firstUnplayable(game, moves) {
   const offBoard = moves.findIndex((cell) => !isPlayable(game, cell));
-  if (offBoard !== -1 || variantKey(game) !== 'go') return offBoard;
+  if (variantKey(game) !== 'go') return offBoard;
+  const line = offBoard === -1 ? moves : moves.slice(0, offBoard);
   const pass = gridSizeForGame(game) ** 2;
-  if (!moves.some((cell, i) => cell === pass && moves[i - 1] === pass)) return -1; // no replay needed
+  if (!line.some((cell, i) => cell === pass && line[i - 1] === pass)) return offBoard; // no replay needed
   const board = new Game();
   board.setGame(game);
-  return moves.findIndex((cell) => {
+  const badMark = line.findIndex((cell) => {
     const marking = board.gameState.goState === GameState.GoState.MARK_STONES;
     if (marking && cell !== pass && board.getPosition(cell) === 0) return true;
     board.addMove(cell);
     return false;
   });
+  return badMark === -1 ? offBoard : badMark;
 }
