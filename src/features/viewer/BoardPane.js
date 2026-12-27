@@ -30,7 +30,7 @@ import AiGhostOverlay from '../ai/AiGhostOverlay';
 import ThreatBands from '../threats/ThreatBands';
 import BoardHeatOverlay from '../explorer/BoardHeatOverlay';
 import { buildBoardGame } from './boardGameFactory';
-import { canPlay, playCells } from './moveEntry';
+import { canPlay, playCells, samePosition } from './moveEntry';
 import { symCell, symMoves, invSymCell } from './boardSymmetry';
 import '../../resources/board.css';
 
@@ -100,10 +100,28 @@ export default function BoardPane({ pointerCoarse } = {}) {
   }, []);
 
   const play = useCallback(
-    (cell) => {
-      if (dispatch(playCells({ cells: [cell], seen: activePos })) === 'illegal') triggerShake();
+    (cell, seen) => {
+      if (dispatch(playCells({ cells: [cell], seen })) === 'illegal') triggerShake();
     },
-    [dispatch, activePos, triggerShake]
+    [dispatch, triggerShake]
+  );
+
+  // A click or tap on a canonical cell, from the board or from a heat disc over it. `seen` is the
+  // position the user was shown.
+  const enterMove = useCallback(
+    (cell, seen) => {
+      if (aiThinking) return; // board locked while the engine searches
+      if (!coarse) {
+        play(cell, seen);
+        return;
+      }
+      if (!samePosition(activePos, seen)) return;
+      // Tap-confirm: stage, don't commit. Checked against the real position, because the displayed
+      // board includes the staged stone and shows the cells it would capture as empty.
+      if (canPlay(activePos, [cell])) setPending(cell);
+      else triggerShake();
+    },
+    [activePos, aiThinking, coarse, play, triggerShake]
   );
 
   // Board hands us a DISPLAY cell; map it back to the stored orientation before touching the tree.
@@ -112,20 +130,12 @@ export default function BoardPane({ pointerCoarse } = {}) {
   // string silently matches nothing and the rotation transform no-ops (the Phase-2 live defect).
   const handleMove = useCallback(
     (rawDisplayCell) => {
-      if (!activePos || aiThinking) return; // board locked while the engine searches
+      if (!activePos) return;
       const displayCell = Number(rawDisplayCell);
       if (Number.isNaN(displayCell)) return;
-      const canonical = invSymCell(displayCell, rotation, gridSize);
-      if (!coarse) {
-        play(canonical);
-        return;
-      }
-      // Tap-confirm: stage, don't commit. Checked against the real position, because the displayed
-      // board includes the staged stone and shows the cells it would capture as empty.
-      if (canPlay(activePos, [canonical])) setPending(canonical);
-      else triggerShake();
+      enterMove(invSymCell(displayCell, rotation, gridSize), activePos);
     },
-    [activePos, aiThinking, rotation, gridSize, coarse, play, triggerShake]
+    [activePos, rotation, gridSize, enterMove]
   );
 
   // A plain wheel scrolls the column as usual; Alt or Shift + wheel steps moves (not Ctrl/Meta,
@@ -147,7 +157,7 @@ export default function BoardPane({ pointerCoarse } = {}) {
 
   const confirmPending = () => {
     if (pending != null) {
-      play(pending);
+      play(pending, activePos);
       setPending(null);
     }
   };
@@ -210,7 +220,7 @@ export default function BoardPane({ pointerCoarse } = {}) {
             <ThreatBands rotation={rotation} />
             {/* Candidate heat (explorer) overlaid on the real board; reads shared rotation +
                 toggle + hover cell from the ui slice. No-ops when the toggle is off or no stats. */}
-            <BoardHeatOverlay />
+            <BoardHeatOverlay onMove={enterMove} stagedCell={pending} />
             {aiThinking && (
               <Box
                 data-testid="board-thinking"

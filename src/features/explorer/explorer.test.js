@@ -70,6 +70,8 @@ import HeatOverlay from './HeatOverlay';
 // eslint-disable-next-line import/first
 import BoardHeatOverlay from './BoardHeatOverlay';
 // eslint-disable-next-line import/first
+import BoardPane from '../viewer/BoardPane';
+// eslint-disable-next-line import/first
 import ExplorerPanel from './ExplorerPanel';
 // eslint-disable-next-line import/first
 import ResultsList from '../search/ResultsList';
@@ -856,7 +858,7 @@ describe('BoardHeatOverlay — disc drives the shared hover cell and plays on cl
 
   test('clicking a board disc plays that LOCAL move (click-to-play parity with a list row)', () => {
     const store = makeBoardStore([180], 1); // rotation 1 — disc sits at a rotated display cell
-    const { container } = renderWith(store, <BoardHeatOverlay />);
+    const { container } = renderWith(store, <BoardPane />);
     const disc = container.querySelector('circle[data-canonical="200"]');
     fireEvent.click(disc);
     // LOCAL move applied (no inverse-symmetry): the line extends by 200, not symCell(200,1).

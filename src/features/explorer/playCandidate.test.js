@@ -103,6 +103,41 @@ describe.each(['board disc', 'list row'])('clicking a candidate %s', (name) => {
   });
 });
 
+describe('tapping a board disc on a coarse pointer', () => {
+  test('stages the stone like a tap on the board; Confirm plays it', async () => {
+    const { store, disc, hasStone } = await renderCandidates({ pointerCoarse: true });
+    act(() => {
+      store.dispatch(setRotation(1));
+    });
+    fireEvent.click(disc(200));
+    expect(line(store)).toEqual([180]);
+    expect(hasStone(symCell(200, 1, 19))).toBe(true);
+    expect(disc(200)).toBeNull(); // it would cover the staged stone
+    fireEvent.click(screen.getByLabelText('Confirm move'));
+    expect(line(store)).toEqual([180, 200]);
+  });
+
+  test('a tap on another disc or cell moves the staged stone', async () => {
+    const { store, disc, boardCell, hasStone } = await renderCandidates({ pointerCoarse: true });
+    fireEvent.click(boardCell(100));
+    fireEvent.click(disc(200));
+    expect(hasStone(100)).toBe(false);
+    expect(hasStone(200)).toBe(true);
+    fireEvent.click(disc(220));
+    expect(disc(200)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Confirm move'));
+    expect(line(store)).toEqual([180, 220]);
+  });
+
+  test('a disc left over from another tab stages nothing', async () => {
+    const { store, disc } = await renderCandidates({ pointerCoarse: true });
+    const leftover = disc(200);
+    act(() => open(store, 'other', [180, 181]));
+    fireEvent.click(leftover);
+    expect(screen.queryByLabelText('Confirm move')).toBeNull();
+  });
+});
+
 describe('a pass among the candidates', () => {
   test.each([
     ['Go 19x19', 19, 19, [60]],
