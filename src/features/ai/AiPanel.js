@@ -12,7 +12,7 @@
 //
 // NOTE (wasm-ai-contract.md §6): the engine returns only a move — there is no evaluation score
 // or live "thinking" feed to show. Copy says "suggestion", never "eval". Do not fabricate one.
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
@@ -34,6 +34,7 @@ import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 import { selectActivePosition } from '../../model/docSlice';
 import { variantKey, gridSizeForGame } from '../../board/boardGeometry';
 import { stoneColor } from '../../board/stoneColor';
+import { evaluateGame } from '../../game/winCheck';
 import { moveLabel } from '../explorer/StatsRows';
 import { buildBoardGame } from '../viewer/boardGameFactory';
 import { playCells, samePosition } from '../viewer/moveEntry';
@@ -86,6 +87,12 @@ export default function AiPanel() {
   // for; any navigation changes activeSig and retires the ghost + chip.
   const activeSig = positionSig(activePos);
   const suggestionActive = !!(suggestion && suggestion.sig === activeSig);
+
+  // Play vs AI stops at a decided position; Hints and the board stay usable for analysis.
+  const gameOver = useMemo(
+    () => play.on && supported && evaluateGame(activePos.game, activePos.moves).over,
+    [play.on, supported, activePos]
+  );
 
   // The request in flight, { seen: its position }, or null. Only the current request may touch the
   // store: a cancelled one settles later, when another search may already hold the lock.
@@ -140,7 +147,6 @@ export default function AiPanel() {
         handler(value);
       };
       dispatch(thinkingStarted());
-      // Forward the RAW variant id (the engine owns id->rules mapping — aiClient contract).
       requestMove({ game: seen.game, level, openingBook: openingBook ? 1 : 0, moves: seen.moves }).then(
         ifCurrent(({ moves: cells }) => onReply(cells)),
         ifCurrent(onError)
@@ -186,7 +192,7 @@ export default function AiPanel() {
   // engine's own currentPlayer(), which handles Connect6's two-stone turns and the opening
   // phases) it requests a reply and appends the whole turn into the tree.
   useEffect(() => {
-    if (!play.on || !supported || !activePos) return;
+    if (!play.on || !supported || !activePos || gameOver) return;
     if (thinking) return; // single in-flight
     const g = buildBoardGame(activePos.game, activePos.moves);
     if (g.currentPlayer() !== play.aiPlayer) return; // human's turn — wait
@@ -204,7 +210,7 @@ export default function AiPanel() {
       if (outcome === 'stale') answeredSigRef.current = null; // free to answer the now active position
       dispatch(requestSettled());
     });
-  }, [play.on, play.aiPlayer, supported, thinking, activePos, activeSig, ask, dispatch]);
+  }, [play.on, play.aiPlayer, supported, gameOver, thinking, activePos, activeSig, ask, dispatch]);
 
   // ---- render -------------------------------------------------------------------------------
   if (!activePos) {
@@ -344,6 +350,11 @@ export default function AiPanel() {
               Second ({colorName(game, 2)})
             </ToggleButton>
           </ToggleButtonGroup>
+          {gameOver && (
+            <Typography variant="body2" data-testid="ai-game-over">
+              The game is over. Step back to play on.
+            </Typography>
+          )}
         </Box>
       )}
 

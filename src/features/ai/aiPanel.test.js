@@ -2,7 +2,7 @@
 // ever spawns under vitest/jsdom. Coverage mirrors the brief's five required cases plus the
 // busy/error discipline the interface calls out:
 //   - unsupported variant -> fallback copy, no Hint control;
-//   - Hint -> requestMove(raw id, level, book, line) -> ghost on board + coordinate chip;
+//   - Hint -> requestMove(game, level, book, line) -> ghost on board + coordinate chip;
 //   - the chip plays the suggestion into the tree;
 //   - Hint is disabled while a request is in flight (single in-flight);
 //   - an engine crash surfaces a visible error; a *cancelled* rejection stays silent;
@@ -16,6 +16,7 @@ import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-libra
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import docsReducer, {
+  applyMove,
   openTab,
   activateTab,
   closeTab,
@@ -85,6 +86,27 @@ function deferred() {
   });
   return { promise, resolve, reject };
 }
+
+// Each requestMove call gets its own deferred reply.
+function holdReplies() {
+  const replies = [];
+  requestMove.mockImplementation(() => {
+    const d = deferred();
+    replies.push(d);
+    return d.promise;
+  });
+  return replies;
+}
+
+const clickOn = (testId) =>
+  act(async () => {
+    fireEvent.click(screen.getByTestId(testId));
+  });
+const run = (fn) =>
+  act(async () => {
+    fn();
+  });
+const line = (store) => selectActivePosition(store.getState()).moves;
 
 beforeEach(() => {
   requestMove.mockReset();
@@ -307,26 +329,6 @@ describe('AiPanel — leaving the position while a request runs', () => {
     return store;
   }
 
-  // Each requestMove call gets its own deferred reply.
-  function holdReplies() {
-    const replies = [];
-    requestMove.mockImplementation(() => {
-      const d = deferred();
-      replies.push(d);
-      return d.promise;
-    });
-    return replies;
-  }
-
-  const clickOn = (testId) =>
-    act(async () => {
-      fireEvent.click(screen.getByTestId(testId));
-    });
-  const run = (fn) =>
-    act(async () => {
-      fn();
-    });
-  const line = (store) => selectActivePosition(store.getState()).moves;
   const nodeCounts = (store) => store.getState().docs.tabs.map((tab) => tab.tree.nextId);
 
   const HUMAN_TO_MOVE = [180, 181];
@@ -447,5 +449,45 @@ describe('AiPanel — leaving the position while a request runs', () => {
     expect(line(store)).toEqual([180]);
     expect(screen.getByTestId('ai-error')).toBeTruthy();
     expect(screen.queryByTestId('ai-thinking')).toBeNull();
+  });
+});
+
+// ===================================================================================
+// A decided position
+// ===================================================================================
+describe('AiPanel — play vs AI once the game is won', () => {
+  // Player 1 completes five in a row (180..184); player 2, the AI, would be next.
+  const WON = [180, 100, 181, 120, 182, 140, 183, 160, 184];
+  const wonStore = () => makeStore(WON, WON.map(() => 0), 1);
+
+  test('the AI does not answer and the panel says the game is over', async () => {
+    holdReplies();
+    renderWith(wonStore(), <AiPanel />);
+    await clickOn('ai-play-toggle');
+    expect(requestMove).not.toHaveBeenCalled();
+    expect(screen.getByTestId('ai-game-over').textContent).toMatch(/game is over/i);
+    expect(screen.queryByTestId('ai-thinking')).toBeNull();
+  });
+
+  test('stepping back to an undecided position resumes play', async () => {
+    const replies = holdReplies();
+    const store = wonStore();
+    renderWith(store, <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await run(() => store.dispatch(navPrev()));
+    expect(screen.queryByTestId('ai-game-over')).toBeNull();
+    expect(requestMove).not.toHaveBeenCalled(); // player 1's turn
+    await run(() => store.dispatch(applyMove(200)));
+    expect(requestMove).toHaveBeenCalledTimes(1);
+    await run(() => replies[0].resolve({ moves: [184] }));
+    expect(line(store)).toEqual([...WON.slice(0, -1), 200, 184]);
+  });
+
+  test('a Hint is still available', async () => {
+    holdReplies();
+    renderWith(wonStore(), <AiPanel />);
+    await clickOn('ai-play-toggle');
+    await clickOn('ai-hint');
+    expect(requestMove).toHaveBeenCalledWith(expect.objectContaining({ moves: WON }));
   });
 });
