@@ -11,7 +11,7 @@
 //
 // Download: Blob + temporary <a download> click (client-side, no server round trip). jsdom has
 // no native URL.createObjectURL, so callers/tests must stub it (see export.test.js).
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import Button from '@mui/material/Button';
 import Menu from '@mui/material/Menu';
@@ -24,7 +24,7 @@ import { exportAnalysisSgf, exportGameSgf } from '../../export/sgf';
 import { exportGamePgn } from '../../export/pgn';
 import { recordFromServer } from '../../export/gameRecord';
 import useDocument from '../../documents/useDocument';
-import { documentRefOfTab } from '../../documents/documentRef';
+import { documentRefOfTab, documentTabId } from '../../documents/documentRef';
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -63,7 +63,15 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
   const activeTab = useSelector((s) => s.docs.tabs.find((t) => t.id === s.docs.activeTabId) || null);
   const isGame = Boolean(activeTab && activeTab.kind === 'game');
   // Only games have a header; an analysis exports from its tab, so don't load it here.
-  const { response } = useDocument(isGame ? documentRefOfTab(activeTab) : null);
+  const ref = isGame ? documentRefOfTab(activeTab) : null;
+  const { response } = useDocument(ref);
+  // The last header received per game. A tab outlives its game on the server: once that is deleted
+  // the refetch fails, but the tab can still be exported.
+  const headersRef = useRef({});
+  const headerKey = ref ? documentTabId(ref) : null;
+  useEffect(() => {
+    if (response) headersRef.current[headerKey] = response.header;
+  }, [headerKey, response]);
   const [anchorEl, setAnchorEl] = useState(null);
   const [failure, setFailure] = useState(null); // {tabUid, message}
 
@@ -75,7 +83,7 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
   // For a 'game' tab the real GameHeader (players/site/event/date/...) only exists server-side;
   // the tab itself carries just title/game. For 'analysis'/'scratch' there's no such header at
   // all, so a minimal {game} stands in — the codecs already default every other field.
-  const fetchedHeader = response ? response.header : null;
+  const fetchedHeader = response ? response.header : headersRef.current[headerKey];
   const record = fetchedHeader ? recordFromServer(fetchedHeader) : { game: activeTab.game };
   const dataReady = !isGame || Boolean(fetchedHeader);
   const filenameBase = activeTab.title || 'export';
