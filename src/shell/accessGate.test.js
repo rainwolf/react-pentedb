@@ -5,7 +5,7 @@ import { describe, test, expect, vi, beforeAll, afterAll, beforeEach, afterEach 
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import { api } from '../app/api';
@@ -125,6 +125,26 @@ describe('AccessGate', () => {
     renderApp(makeStore());
     expect(await screen.findByRole('button', { name: /retry/i })).toBeTruthy();
     expect(screen.queryByTestId('app-stub')).toBeNull();
+  });
+
+  test('a check that fails after access was given settles on Retry instead of asking forever', async () => {
+    let status = 200;
+    fetchMock.mockImplementation(async () => json({ ok: true, auth: 'alice', dbAccess: true }, status));
+    const store = makeStore();
+    renderApp(store);
+    expect(await screen.findByTestId('app-stub')).toBeTruthy();
+    status = 500;
+    const before = urls().length;
+    await act(async () => {
+      store.dispatch(api.endpoints.ping.initiate(undefined, { forceRefetch: true }));
+      await new Promise((resolve) => { setTimeout(resolve, 150); });
+    });
+    expect(urls().length - before).toBe(1);
+    expect(screen.getByRole('button', { name: /retry/i })).toBeTruthy();
+
+    status = 200;
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(await screen.findByTestId('app-stub')).toBeTruthy();
   });
 
   test('selectDbAccess reflects the ping cache', async () => {
