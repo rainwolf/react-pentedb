@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeBasename } from './basename';
-import { canonicalUrl } from './gameTab';
+import { canonicalUrl } from './routeSync';
 
 describe('computeBasename', () => {
   it('prod prefix has no trailing slash', () => {

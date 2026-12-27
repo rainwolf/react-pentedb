@@ -9,14 +9,14 @@
 // the Playwright smoke test); these tests are about routing/tabs/URL sync, and a real
 // <Board> would only add unrelated surface area to fail on.
 import { describe, test, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
-import { useEffect } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
 import { MemoryRouter, BrowserRouter, useNavigate, useLocation, useNavigationType } from 'react-router-dom';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
-import docsReducer, { openTab } from '../model/docSlice';
+import docsReducer, { openTab, applyMove } from '../model/docSlice';
 import { mainline } from '../model/gameTree';
 import { ThemeModeProvider } from './theme';
 import AppRoutes from '../app/router';
@@ -509,7 +509,7 @@ describe('route <-> active tab handshake (MemoryRouter history)', () => {
       ? { data: games[gid], isLoading: false, isSuccess: true, isError: false }
       : { data: undefined, isLoading: false, isSuccess: false, isError: true, error: { status: 404, data: { error: { message: 'Game not found' } } } };
 
-  function renderTracked(url, store) {
+  function renderTracked(url, store, wrapper) {
     const { probe, RouterProbe } = makeRouterProbe();
     render(
       <Provider store={store}>
@@ -521,7 +521,8 @@ describe('route <-> active tab handshake (MemoryRouter history)', () => {
             </MemoryRouter>
           </ThemeProvider>
         </ThemeModeProvider>
-      </Provider>
+      </Provider>,
+      { wrapper }
     );
     return probe;
   }
@@ -590,5 +591,71 @@ describe('route <-> active tab handshake (MemoryRouter history)', () => {
     await settle();
     expect(probe.pathname).toBe('/a/5');
     expect(probe.log.slice(before)).toEqual(['PUSH /a/5']);
+  });
+
+  const openGame3 = openTab({ id: 'g:3', kind: 'game', title: 'Eve vs Fay', game: 1, gid: 3 });
+
+  test("'/' -> open a game -> Back stays on '/' with its tab, Forward returns to the game", async () => {
+    const store = makeStore();
+    const probe = renderTracked('/', store);
+    await waitFor(() => expect(store.getState().docs.tabs).toHaveLength(1));
+    const rootId = store.getState().docs.activeTabId;
+    act(() => {
+      store.dispatch(openGame3);
+    });
+    await waitFor(() => expect(probe.pathname).toBe('/g/3'));
+
+    act(() => probe.navigate(-1));
+    await settle();
+    expect(probe.pathname).toBe('/');
+    expect(store.getState().docs.activeTabId).toBe(rootId);
+
+    act(() => probe.navigate(1));
+    await settle();
+    expect(probe.pathname).toBe('/g/3');
+    expect(store.getState().docs.activeTabId).toBe('g:3');
+    expect(store.getState().docs.tabs).toHaveLength(2);
+    expect(probe.log).toEqual(['POP /', 'PUSH /g/3', 'POP /', 'POP /g/3']);
+  });
+
+  test('play on the scratch tab -> open a game -> Back returns to that tab, no duplicate', async () => {
+    const store = makeStore();
+    const probe = renderTracked('/', store);
+    await waitFor(() => expect(store.getState().docs.tabs).toHaveLength(1));
+    const scratchId = store.getState().docs.activeTabId;
+    act(() => {
+      store.dispatch(applyMove(199));
+    });
+    await waitFor(() => expect(probe.pathname).toBe('/p/1/180-199'));
+    act(() => {
+      store.dispatch(openGame3);
+    });
+    await waitFor(() => expect(probe.pathname).toBe('/g/3'));
+
+    act(() => probe.navigate(-1));
+    await settle();
+    expect(probe.pathname).toBe('/p/1/180-199');
+    expect(store.getState().docs.tabs.map((t) => t.id)).toEqual([scratchId, 'g:3']);
+    expect(store.getState().docs.activeTabId).toBe(scratchId);
+
+    act(() => probe.navigate(1));
+    await settle();
+    expect(probe.pathname).toBe('/g/3');
+    expect(store.getState().docs.activeTabId).toBe('g:3');
+  });
+
+  test.each([
+    ['/', 'POP /'],
+    ['/g/1', 'POP /g/1'],
+    ['/p/1/180-199', 'POP /p/1/180-199'],
+    ['/p/1/abc', 'POP /p/1/abc', 'REPLACE /'],
+  ])('StrictMode double effects at %s open one tab', async (url, ...navigations) => {
+    useGameQuery.mockImplementation((gid) => perGid(gid));
+    const store = makeStore();
+    const probe = renderTracked(url, store, StrictMode);
+    await settle();
+    expect(store.getState().docs.tabs).toHaveLength(1);
+    // StrictMode also runs the probe's own mount effect twice.
+    expect(probe.log).toEqual([navigations[0], ...navigations]);
   });
 });

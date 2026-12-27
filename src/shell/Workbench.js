@@ -1,10 +1,7 @@
-// The single routed component: layout shell + a URL<->document loader/sync effect.
-// All four routes (/, /g/:gid, /p/:game/:moves, /a/:aid) render this component
-// (see app/router.js); it reads whichever params matched and opens/activates the
-// corresponding docSlice tab.
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+// The single routed component: the layout shell, save and recovery. Every route (see app/router.js)
+// renders it; useRouteSync keeps the URL and the active docSlice tab together.
+import React, { Suspense, useEffect, useState } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
-import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Drawer from '@mui/material/Drawer';
@@ -13,30 +10,11 @@ import Tab from '@mui/material/Tab';
 import Typography from '@mui/material/Typography';
 import SaveIcon from '@mui/icons-material/Save';
 
-import {
-  openTab,
-  activateTab,
-  closeTab,
-  restoreTab,
-  selectActivePosition,
-  isUntouchedScratch,
-} from '../model/docSlice';
+import { activateTab, closeTab, restoreTab } from '../model/docSlice';
 import { fromWire } from '../model/gameTree';
 import '../resources/board.css';
 
-// Shared tab/URL/title helpers now live in a dependency-free leaf module so the feature
-// panels can import them without pulling this shell module back into a cycle. See
-// gameTab.js for why (blank-first-render fix). DEFAULT_GAME stays internal to the shell.
-import {
-  DEFAULT_GAME,
-  parsePositionParams,
-  canonicalUrl,
-  buildTreeFromMoves,
-  gameTabId,
-} from './gameTab';
-import useDocument from '../documents/useDocument';
-import { documentTabId, toTab } from '../documents/documentRef';
-
+import useRouteSync from './useRouteSync';
 import { useBreakpoint } from './responsive';
 import { useThemeModeContext } from './theme';
 import TopBar from './TopBar';
@@ -61,42 +39,12 @@ const AiPanel = React.lazy(() => import('../features/ai/AiPanel'));
 const ThreatsPanel = React.lazy(() => import('../features/threats/ThreatsPanel'));
 const GameAnalysisPanel = React.lazy(() => import('../features/gameAnalysis/GameAnalysisPanel'));
 
-// gameTitle, parsePositionParams, canonicalUrl, buildTreeFromMoves, gameTabId and
-// DEFAULT_GAME now live in the dependency-free ./gameTab leaf (imported above for this
-// shell's own use). Re-exported here so any existing importer of them via
-// '../shell/Workbench' keeps resolving — pure move + re-export, behavior unchanged.
-export {
-  gameTitle,
-  parsePositionParams,
-  canonicalUrl,
-  buildTreeFromMoves,
-  gameTabId,
-} from './gameTab';
-
 // Tool tab bars: labels size to their text (MUI's 90px minWidth cuts a 4th tab off the 320px
 // panel) and still stretch to fill; if they ever stop fitting, the bar scrolls instead of clipping.
 const fitTabsSx = { '& .MuiTab-root': { minWidth: 0, px: 1, flexGrow: 1 } };
 
-// The route-loader key (see loadedRouteKeyRef) for a URL canonicalUrl() produced, so the
-// URL sync can record the key of the route it just navigated to. Mirrors the loader's keys:
-// g:<gid>, w:<wgid>, a:<aid>, p:<game>:<cells>; '/' (and anything else) -> null.
-function routeKeyForPath(pathname) {
-  let m;
-  if ((m = /^\/g\/(\d+)$/.exec(pathname))) return gameTabId(Number(m[1]));
-  if ((m = /^\/w\/(\d+)$/.exec(pathname))) return `w:${Number(m[1])}`;
-  if ((m = /^\/a\/(\d+)$/.exec(pathname))) return `a:${Number(m[1])}`;
-  if ((m = /^\/p\/([^/]+)(?:\/([^/]+))?$/.exec(pathname))) {
-    const parsed = parsePositionParams(m[1], m[2]);
-    return parsed ? `p:${parsed.game}:${parsed.cells.join('-')}` : null;
-  }
-  return null;
-}
-
 export default function Workbench() {
-  const { gid, wgid, game: gameParam, moves: movesParam, aid } = useParams();
   const dispatch = useDispatch();
-  const navigate = useNavigate();
-  const location = useLocation();
   const bp = useBreakpoint();
   const [mode, toggleTheme] = useThemeModeContext();
 
@@ -160,183 +108,10 @@ export default function Workbench() {
     setRecoveries([]);
   };
 
-  const rawActivePos = useSelector(selectActivePosition);
-  // selectActivePosition builds fresh array/object literals every call; memoize on
-  // content so effects keyed on it don't re-fire on unrelated store updates.
-  const activePos = useMemo(
-    () => rawActivePos,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      rawActivePos && rawActivePos.game,
-      rawActivePos && rawActivePos.moves.join(','),
-      rawActivePos && rawActivePos.cursorPath.join(','),
-    ]
-  );
-
-  // The document a /g/, /w/ or /a/ route points at: its reference, or null when the id is invalid.
-  const routeDocKind =
-    gid !== undefined ? 'archive' : wgid !== undefined ? 'personal' : aid !== undefined ? 'analysis' : null;
-  const routeDocId = Number(gid ?? wgid ?? aid);
-  const routeDocRef =
-    routeDocKind && Number.isInteger(routeDocId) && routeDocId > 0 ? { kind: routeDocKind, id: routeDocId } : null;
-  const routedTabKey = routeDocRef ? documentTabId(routeDocRef) : null;
-  const { response: routeDocResponse, error: routeDocError } = useDocument(routeDocRef);
-
-  // --- Route -> document loader -------------------------------------------------
-  // loadedRouteKeyRef guards the "existing tab found -> make it active" reconciliation
-  // below so it only fires when the route's *target key* actually changes (a new URL,
-  // e.g. browser back/forward or a direct navigation) rather than on every render where
-  // docs.activeTabId happens to differ from it. Without this guard, an in-app tab
-  // switch (docSlice activateTab dispatched straight from a tab-strip click, before the
-  // URL has caught up) gets misread here as "activeTabId drifted from the route" and is
-  // force-reverted back to the route's old tab — fighting the URL-sync effect below,
-  // which is simultaneously trying to push the new tab's URL. Each effect kept undoing
-  // the other's redux/router state every render instead of converging, hanging the
-  // "switching the active tab" test indefinitely.
-  const loadedRouteKeyRef = useRef(null);
-  // Guards the '/' branch's one-time default-tab dispatch below against the same
-  // closure-staleness hazard: React 18 StrictMode (see src/index.js) double-invokes
-  // effects in dev using the *same* pre-dispatch render closure for both calls, so a
-  // `docs.tabs.length === 0` check alone sees zero both times and opens two tabs on a
-  // fresh '/' load. A ref (persists across both StrictMode invocations, unlike closure
-  // state) closes that hole the same way loadedRouteKeyRef does for the other branches.
-  const defaultTabOpenedRef = useRef(false);
-  // Guards the route-loader effect against reconciling against URL changes that OUR OWN
-  // "active document -> URL sync" effect just wrote (see below) — e.g. cursor stepping
-  // issues a replaceState to a shorter /p/:game/:moves URL (activePos.moves is the line
-  // to the CURSOR, not the tab's full line — see selectActivePosition in docSlice.js).
-  // Without this, the loader re-derives a route key from that self-inflicted URL change,
-  // finds no tab with that (now cursor-truncated) key, and opens a SECOND scratch tab
-  // with a truncated tree instead of recognizing "this is the same tab, cursor moved."
-  // A ref (not a closure var) survives across the effect's own re-fires triggered by the
-  // very navigate() call it's meant to ignore.
-  const lastSyncedUrlRef = useRef(null);
-  useEffect(() => {
-    // If the URL already matches what the sync effect below last wrote, this render's
-    // param change is self-inflicted (cursor-step replaceState), not an external
-    // navigation — skip reconciliation entirely. See lastSyncedUrlRef above.
-    if (location.pathname === lastSyncedUrlRef.current) return;
-    if (routeDocKind) {
-      if (!routeDocRef) {
-        navigate('/', { replace: true });
-        return;
-      }
-      if (loadedRouteKeyRef.current === routedTabKey) return;
-      const existing = docs.tabs.find((t) => t.id === routedTabKey);
-      if (existing) {
-        loadedRouteKeyRef.current = routedTabKey;
-        if (docs.activeTabId !== routedTabKey) dispatch(activateTab(routedTabKey));
-        return;
-      }
-      if (!routeDocResponse) return;
-      loadedRouteKeyRef.current = routedTabKey;
-      dispatch(openTab(toTab(routeDocRef, routeDocResponse, DEFAULT_GAME)));
-      return;
-    }
-
-    if (gameParam !== undefined || movesParam !== undefined) {
-      const parsed = parsePositionParams(gameParam, movesParam);
-      if (!parsed) {
-        navigate('/', { replace: true });
-        return;
-      }
-      const key = `p:${parsed.game}:${parsed.cells.join('-')}`;
-      if (loadedRouteKeyRef.current === key) return;
-      // Empty-board route (/p/:game): an untouched scratch tab of that game (e.g. one made by the
-      // Variant select, which has an auto id) counts as the same tab.
-      const existing =
-        docs.tabs.find((t) => t.id === key) ||
-        (parsed.cells.length === 0
-          ? docs.tabs.find((t) => t.game === parsed.game && isUntouchedScratch(t))
-          : undefined);
-      if (existing) {
-        loadedRouteKeyRef.current = key;
-        if (docs.activeTabId !== existing.id) dispatch(activateTab(existing.id));
-        return;
-      }
-      loadedRouteKeyRef.current = key;
-      const { tree, path } = buildTreeFromMoves(parsed.cells);
-      dispatch(
-        openTab({
-          id: key,
-          kind: 'scratch',
-          title: parsed.cells.length === 0 ? 'New position' : `Position ${parsed.game}`,
-          game: parsed.game,
-          tree,
-          cursorPath: path,
-        })
-      );
-      return;
-    }
-
-    // '/' — root workbench. Open a default empty scratch tab if nothing is open yet.
-    loadedRouteKeyRef.current = null;
-    if (docs.tabs.length === 0 && !defaultTabOpenedRef.current) {
-      defaultTabOpenedRef.current = true;
-      dispatch(openTab({ kind: 'scratch', title: 'New position', game: DEFAULT_GAME }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    routeDocKind,
-    routedTabKey,
-    routeDocResponse,
-    gameParam,
-    movesParam,
-    docs.tabs,
-    docs.activeTabId,
-    dispatch,
-    navigate,
-  ]);
-
-  // --- Active document -> URL sync -----------------------------------------------
-  // replaceState while stepping the cursor within the SAME tab (keeps history length
-  // stable); pushState when the active tab itself changes (a "load action" — spec §8).
-  //
-  // Reads the LIVE store, not this render's closure: the loader effect above runs first in
-  // the same commit and may just have opened/activated the routed tab. A closure-stale
-  // activeTab here would navigate back to the previous tab's URL and then forward again
-  // (/g/1 -> /g/2 left history [/g/1, /g/1, /g/2] and refetched game 1).
-  const prevActiveIdRef = useRef(activeTab ? activeTab.id : null);
-  // The active document's canonical URL as of the last run: tells a document change (tab
-  // switch, cursor step — the URL must follow) from a route change (the loader must follow).
-  const lastDocUrlRef = useRef(activeTab && activePos ? canonicalUrl(activeTab, activePos) : null);
-  useEffect(() => {
-    const live = reduxStore.getState();
-    const liveTab = live.docs.tabs.find((t) => t.id === live.docs.activeTabId) || null;
-    const livePos = liveTab ? selectActivePosition(live) : null;
-    if (!liveTab || !livePos) {
-      lastDocUrlRef.current = null;
-      return;
-    }
-    const url = canonicalUrl(liveTab, livePos);
-    const docChanged = url !== lastDocUrlRef.current;
-    lastDocUrlRef.current = url;
-    // The route points at a tab that doesn't exist yet: its load is pending, or it failed
-    // (404/401/403 — the error banner shows). The URL is the user's target, so leave it
-    // until the user changes the active document (tab click, row open, cursor step).
-    if (routedTabKey && !live.docs.tabs.some((t) => t.id === routedTabKey) && !docChanged) return;
-    if (url === location.pathname) {
-      prevActiveIdRef.current = liveTab.id;
-      lastSyncedUrlRef.current = url;
-      return;
-    }
-    const isTabSwitch = prevActiveIdRef.current !== liveTab.id;
-    navigate(url, { replace: !isTabSwitch });
-    prevActiveIdRef.current = liveTab.id;
-    lastSyncedUrlRef.current = url;
-    // Keep the loader's "route already handled" key in step with the URL we just wrote, so
-    // Back/Forward to the previous entry (e.g. /g/1 after a row click opened g:2) is seen as
-    // a route change and activates that tab instead of being bounced to the active one.
-    loadedRouteKeyRef.current = routeKeyForPath(url);
-  }, [activeTab, activePos, location.pathname, navigate, routedTabKey, reduxStore]);
+  const routeLoadError = useRouteSync();
 
   const handleActivate = (id) => dispatch(activateTab(id));
   const handleClose = (id) => dispatch(closeTab(id));
-
-  // A routed document that fails to load (404/401/etc.) never gets a tab: without this banner the
-  // workbench would stay blank. Not shown when a tab covers the route, so a failed refetch doesn't
-  // blow away a working view.
-  const routeLoadError = docs.tabs.some((t) => t.id === routedTabKey) ? null : routeDocError;
 
   // Center pane: tab strip, game header (captures/to-move), transport controls, the interactive
   // board, and the move strip. Each viewer piece reads the active position from docSlice itself.
@@ -359,6 +134,7 @@ export default function Workbench() {
           </Typography>
         )}
       </Box>
+      {/* Without this the workbench would stay blank: a document that fails to load gets no tab. */}
       {routeLoadError && <PanelError error={routeLoadError} />}
       <GameHeaderBar />
       <NavControls />

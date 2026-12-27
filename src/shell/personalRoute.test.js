@@ -10,7 +10,7 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 import docsReducer from '../model/docSlice';
 import { ThemeModeProvider } from './theme';
 import AppRoutes from '../app/router';
-import { canonicalUrl } from './gameTab';
+import { canonicalUrl } from './routeSync';
 
 vi.mock('../board/Board', () => ({ default: () => <div data-testid="board-stub" /> }));
 
