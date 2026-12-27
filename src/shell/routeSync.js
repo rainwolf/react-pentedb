@@ -196,6 +196,10 @@ export function syncStep(memory, pathname, docs) {
   const docChanged =
     !!activeTab && (!before || before.id !== activeTab.id || pathOfTab(before) !== pathOfTab(activeTab));
   if (!docChanged) return { memory: next, action: null };
+  // A save that finishes while a document loads is not the user turning back to the saved tab.
+  if (memory.loading && before && before.id !== activeTab.id && isSameTab(before, activeTab)) {
+    return { memory: next, action: null };
+  }
   const replace = activeTab.id === memory.answerId || isSameTab(before, activeTab);
   return followTab({ ...next, answerId: null, loading: null }, activeTab, replace);
 }

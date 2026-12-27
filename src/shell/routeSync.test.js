@@ -432,6 +432,21 @@ describe.each([
       expect(w.log).toEqual(['PUSH /g/3']);
     });
 
+    test('the first save of the active tab keeps it, and the document still opens', () => {
+      const w = world('/p/1/180-199');
+      w.visit('/g/404');
+      w.dispatch(markSaved({ tab: w.active, aid: 9 }));
+      expect(w.activeId).toBe('a:9');
+      expect(w.url).toBe('/g/404');
+      expect(w.loading).toEqual(archive(404));
+      w.dispatch(gameTab(404));
+      expect(w.entries).toEqual(['/p/1/180-199', '/g/404']);
+      expect(w.log).toEqual([]);
+
+      w.dispatch(activateTab('a:9'));
+      expect(w.log).toEqual(['PUSH /a/9']);
+    });
+
     test('stepping the cursor of the still active scratch tab replaces it', () => {
       const w = world('/p/1/180-199');
       w.visit('/g/404');
