@@ -2,12 +2,14 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 
 import { mainline, fromWire, toWire } from '../../../model/gameTree';
 import { buildTreeFromMoves } from '../../../shell/gameTab';
 import { ThemeModeProvider } from '../../../shell/theme';
 import AppRoutes from '../../../app/router';
+import { api } from '../../../app/api';
+import { applyMove } from '../../../model/docSlice';
 import { stubServer, makeStore } from '../../../documents/__tests__/stubServer';
 import { RECOVERY_PREFIX, writeRecovery, clearRecovery, readAllRecovery } from '../recovery';
 // The query makes this a second instance of the module.
@@ -19,6 +21,10 @@ vi.mock('../../../board/Board', () => ({ default: () => <div data-testid="board-
 const tab = (id, title, moves, fields = {}) => ({ id, title, game: 1, kind: 'scratch', tree: buildTreeFromMoves(moves).tree, ...fields });
 const lines = () => readAllRecovery().map((e) => mainline(fromWire(e.tree)));
 
+const PING = '/api/db/ping';
+const ACCESS = { ok: true, auth: 'me', dbAccess: true };
+
+let server;
 let store;
 const renderWorkbench = () =>
   render(
@@ -34,7 +40,8 @@ const restoredLines = () => store.getState().docs.tabs.filter((t) => t.dirty).ma
 
 beforeEach(() => {
   window.localStorage.clear();
-  stubServer().reply('/api/db/ping', { ok: true, auth: 'me', dbAccess: true });
+  server = stubServer();
+  server.reply(PING, ACCESS);
   store = makeStore();
 });
 afterEach(() => {
@@ -103,5 +110,76 @@ describe('recovery snapshots of two windows', () => {
     await waitFor(() => expect(restoredLines()).toEqual([[180, 199]]));
     expect(store.getState().docs.tabs.find((t) => t.aid === 7)).toMatchObject({ id: 'a:7', kind: 'analysis', title: 'Old' });
     expect(readAllRecovery()).toEqual([]);
+  });
+});
+
+describe('unsaved work when access is lost', () => {
+  const askAgain = () => act(() => store.dispatch(api.endpoints.ping.initiate(undefined, { forceRefetch: true })));
+  const editThenLose = async (...reply) => {
+    renderWorkbench();
+    await screen.findByTestId('board-stub');
+    act(() => { store.dispatch(applyMove(181)); });
+    expect(restoredLines()).toEqual([[180, 181]]);
+    server.reply(PING, ...reply);
+    await askAgain();
+    await screen.findByTestId('access-gate');
+    expect(screen.queryByTestId('board-stub')).toBeNull();
+  };
+
+  test.each([
+    ['the subscription ended', { ok: true, auth: 'me', dbAccess: false }, 200],
+    ['the login ended', { ok: true, auth: null, dbAccess: false }, 200],
+    ['the access check failed', { error: { code: 'x', message: 'x' } }, 500],
+  ])('is offered on the next visit after %s', async (_why, body, status) => {
+    await editThenLose(body, status);
+    fireEvent(window, new Event('beforeunload'));
+    cleanup();
+    expect(lines()).toEqual([[180, 181]]);
+
+    store = makeStore();
+    server.reply(PING, ACCESS);
+    renderWorkbench();
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(restoredLines()).toEqual([[180, 181]]));
+  });
+
+  test('is kept for its own user when someone else logs in', async () => {
+    await editThenLose({ ok: true, auth: null, dbAccess: false });
+    fireEvent(window, new Event('beforeunload'));
+    const visitAs = async (auth) => {
+      cleanup();
+      store = makeStore();
+      server.reply(PING, { ...ACCESS, auth });
+      renderWorkbench();
+      await screen.findByTestId('board-stub');
+    };
+    await visitAs('someone else');
+    expect(screen.queryByText(/restore unsaved work/i)).toBeNull();
+    expect(lines()).toEqual([[180, 181]]);
+
+    await visitAs('me');
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(restoredLines()).toEqual([[180, 181]]));
+    expect(readAllRecovery()).toEqual([]);
+  });
+
+  test('is not replaced by a restored snapshot with the same tab id when access returns', async () => {
+    await editThenLose({ ok: true, auth: 'me', dbAccess: false });
+    const [live] = store.getState().docs.tabs;
+    other.writeRecovery(tab(live.id, 'Theirs', [180, 200]));
+    server.reply(PING, ACCESS);
+    await askAgain();
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(restoredLines()).toEqual([[180, 181], [180, 200]]));
+    expect(store.getState().docs.tabs[0]).toMatchObject({ id: live.id, uid: live.uid });
+  });
+
+  test('is still open, with nothing to restore, when access returns without leaving the page', async () => {
+    await editThenLose({ ok: true, auth: 'me', dbAccess: false });
+    server.reply(PING, ACCESS);
+    await askAgain();
+    await screen.findByTestId('board-stub');
+    expect(restoredLines()).toEqual([[180, 181]]);
+    expect(screen.queryByText(/restore unsaved work/i)).toBeNull();
   });
 });

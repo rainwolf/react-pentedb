@@ -1,7 +1,7 @@
 // The single routed component: the layout shell, save and recovery. Every route (see app/router.js)
 // renders it; useRouteSync keeps the URL and the active docSlice tab together.
-import React, { Suspense, useEffect, useState } from 'react';
-import { useDispatch, useSelector, useStore } from 'react-redux';
+import React, { Suspense, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Drawer from '@mui/material/Drawer';
@@ -10,6 +10,7 @@ import Tab from '@mui/material/Tab';
 import Typography from '@mui/material/Typography';
 import SaveIcon from '@mui/icons-material/Save';
 
+import { usePingQuery } from '../app/api';
 import { activateTab, closeTab, restoreTab } from '../model/docSlice';
 import '../resources/board.css';
 
@@ -28,7 +29,7 @@ import useKeyboardNav from '../features/viewer/useKeyboardNav';
 import useSaveShortcut from '../features/analysis/useSaveShortcut';
 import useAnalysisSave from '../features/analysis/useAnalysisSave';
 import SaveDialog, { LoginPromptDialog, RecoveryDialog } from '../features/analysis/SaveDialog';
-import { writeRecovery, discardRecovery, readAllRecovery, tabsToRestore } from '../features/analysis/recovery';
+import { discardRecovery, recoveryFor, tabsToRestore } from '../features/analysis/recovery';
 
 const ExplorerPanel = React.lazy(() => import('../features/explorer/ExplorerPanel'));
 const SearchPanel = React.lazy(() => import('../features/search/SearchPanel'));
@@ -66,29 +67,17 @@ export default function Workbench() {
   const { canSave, requestSave, saveDialog, loginPrompt } = useAnalysisSave();
   useSaveShortcut(requestSave);
 
-  // Snapshot every dirty tab on unload so a reload (or a bounce through login) never loses
-  // in-progress work; offered back via the restore dialog next visit.
-  // Reads the store directly at unload time (not a render-synced ref) so a dispatch that
-  // lands between the last render and the unload is still captured.
-  const reduxStore = useStore();
-  useEffect(() => {
-    const onBeforeUnload = () => {
-      for (const t of reduxStore.getState().docs.tabs) {
-        if (t.dirty) writeRecovery(t);
-      }
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [reduxStore]);
-
+  // useUnloadRecovery (in AccessGate) writes the snapshots.
+  // AccessGate has the answer to ping before it mounts this.
+  const { data: ping } = usePingQuery();
   // Read once on mount: any snapshots left by a previous visit are offered for restore.
-  const [recoveries, setRecoveries] = useState(() => readAllRecovery());
+  const [recoveries, setRecoveries] = useState(() => recoveryFor(ping?.auth));
   const dismissRecovery = () => {
     recoveries.forEach(discardRecovery);
     setRecoveries([]);
   };
   const restoreRecovery = () => {
-    tabsToRestore(recoveries).forEach((tab) => dispatch(restoreTab(tab)));
+    tabsToRestore(recoveries, docs.tabs).forEach((tab) => dispatch(restoreTab(tab)));
     dismissRecovery();
   };
 
