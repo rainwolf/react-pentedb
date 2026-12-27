@@ -29,6 +29,7 @@ describe('playCells', () => {
     ['a cell freed by a capture', PENTE, AFTER_CAPTURE, [181]],
     ['a Connect6 pair', CONNECT6, [180], [200, 201]],
     ['a pass', GO_9X9, [40], [81]],
+    ['a third pass', GO_9X9, [40, 81, 81], [81]],
     ['the last cell of a small board', GO_9X9, [40], [80]],
   ])('played: %s is appended to the line', (_, game, line, cells) => {
     const store = makeStore(line, game);
@@ -40,6 +41,7 @@ describe('playCells', () => {
     ['an occupied cell', PENTE, [180], [180]],
     ['a cell whose stone the next move would capture', PENTE, BEFORE_CAPTURE, [181]],
     ['a cell past the pass', GO_9X9, [40], [82]],
+    ['an empty cell after two passes, when only stones can be marked dead', GO_9X9, [40, 81, 81], [41]],
     ['a negative cell', PENTE, [180], [-1]],
     ['a string cell', PENTE, [180], ['200']],
     ['a fraction', PENTE, [180], [200.5]],

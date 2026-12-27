@@ -161,6 +161,16 @@ describe('a pass among the candidates', () => {
   });
 });
 
+describe('an empty cell among the candidates after two passes in Go', () => {
+  test.each(['board disc', 'list row'])('clicking its %s is refused', async (name) => {
+    const moves = [60, 361, 361];
+    const { store, controls } = await renderCandidates({ game: 19, moves });
+    fireEvent.click(controls[name]());
+    expect(line(store)).toEqual(moves);
+    expect(screen.getByTestId('board-pane')).toBeTruthy();
+  });
+});
+
 describe('a hovered candidate that disappears', () => {
   const steps = {
     keyboard: {

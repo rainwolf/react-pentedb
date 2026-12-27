@@ -4,6 +4,7 @@
 // checked: an analysis may continue past a win.
 import { applyMove, selectActivePosition } from '../../model/docSlice';
 import { gridSizeForGame } from '../../board/boardGeometry';
+import { GameState } from '../../game/GameClass';
 import { buildBoardGame } from './boardGameFactory';
 
 export function samePosition(a, b) {
@@ -17,12 +18,15 @@ export function samePosition(a, b) {
 }
 
 // Whether `cells` can be played in order from `position`: each must be the pass sentinel or a cell
-// without a stone on the replayed board, where captured and poofed cells are free again.
+// without a stone on the replayed board, where captured and poofed cells are free again. After two
+// passes in Go, GameClass takes the next cell as a dead stone and throws on an empty one.
 export function canPlay({ game, moves }, cells) {
   const pass = gridSizeForGame(game) ** 2;
   return cells.every((cell, i) => {
     if (!Number.isInteger(cell) || cell < 0 || cell > pass) return false;
-    return cell === pass || buildBoardGame(game, [...moves, ...cells.slice(0, i)]).getPosition(cell) === 0;
+    if (cell === pass) return true;
+    const board = buildBoardGame(game, [...moves, ...cells.slice(0, i)]);
+    return board.getPosition(cell) === 0 && board.gameState.goState !== GameState.GoState.MARK_STONES;
   });
 }
 
