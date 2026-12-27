@@ -18,7 +18,7 @@ export default function CommentBox() {
   const node = activeTab ? nodeAt(activeTab.tree, activeTab.cursorPath) : null;
   const stored = node ? node.c : '';
   // Identity of the node under the cursor — resync the field only when THIS changes.
-  const nodeKey = activeTab ? `${activeTab.id}:${activeTab.cursorPath.join('.')}` : null;
+  const nodeKey = activeTab ? `${activeTab.uid}:${activeTab.cursorPath.join('.')}` : null;
 
   const [text, setText] = useState(stored);
   const lastKeyRef = useRef(nodeKey);

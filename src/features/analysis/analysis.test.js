@@ -22,6 +22,7 @@ import docsReducer, {
   toggleTag,
   promoteVariation,
   deleteBranch,
+  markSaved,
   selectActivePosition,
 } from '../../model/docSlice';
 import uiReducer, { setTreeExpanded, selectTreeExpanded } from '../../app/uiSlice';
@@ -408,6 +409,24 @@ describe('CommentBox', () => {
       expect(nodeAt(treeOf(store), [0]).c).toBe('');
       act(() => vi.advanceTimersByTime(1));
       expect(nodeAt(treeOf(store), [0]).c).toBe('sharp line');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('text typed while the first save is out survives the new tab id and is stored', () => {
+    vi.useFakeTimers();
+    try {
+      const store = makeStore(fixture(), [0]);
+      renderWith(store, <CommentBox />);
+      const sent = store.getState().docs.tabs[0];
+      fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'sharp line' } });
+      act(() => { store.dispatch(markSaved({ tab: sent, aid: 9 })); });
+      expect(store.getState().docs.activeTabId).toBe('a:9');
+      expect(screen.getByLabelText('Comment').value).toBe('sharp line');
+      act(() => vi.advanceTimersByTime(500));
+      expect(nodeAt(treeOf(store), [0]).c).toBe('sharp line');
+      expect(store.getState().docs.tabs[0].dirty).toBe(true);
     } finally {
       vi.useRealTimers();
     }
