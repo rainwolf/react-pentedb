@@ -12,10 +12,10 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
-import docsReducer, { openTab } from '../../model/docSlice';
+import docsReducer, { openTab, activateTab } from '../../model/docSlice';
 import { createTree, addMove, mainline } from '../../model/gameTree';
 import { exportAnalysisSgf, parseSgf } from '../../export/sgf';
 import { exportGamePgn, parsePgn } from '../../export/pgn';
@@ -281,6 +281,17 @@ describe('ExportMenu — an export that fails', () => {
     open(item);
     expect((await screen.findByRole('alert')).textContent).toMatch(/could not export/i);
     expect(capturedBlob).toBeNull();
+  });
+
+  test('the message belongs to its tab', async () => {
+    const store = scratch([180, 999]);
+    renderWith(store, <ExportMenu />);
+    open('PGN');
+    await screen.findByRole('alert');
+    act(() => { store.dispatch(openTab({ id: 'other', kind: 'scratch', title: 'O', game: 1 })); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    act(() => { store.dispatch(activateTab('s')); });
+    expect(screen.getByRole('alert')).toBeTruthy();
   });
 
   test('a line with a pass downloads', async () => {

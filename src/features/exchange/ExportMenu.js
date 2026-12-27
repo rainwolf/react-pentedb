@@ -65,7 +65,7 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
   // Only games have a header; an analysis exports from its tab, so don't load it here.
   const { response } = useDocument(isGame ? documentRefOfTab(activeTab) : null);
   const [anchorEl, setAnchorEl] = useState(null);
-  const [failure, setFailure] = useState(null);
+  const [failure, setFailure] = useState(null); // {tabUid, message}
 
   if (!activeTab) return null;
 
@@ -88,7 +88,7 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
       downloadText(exportFilename(filenameBase, dateStr, ext), buildContent());
       setFailure(null);
     } catch (e) {
-      setFailure(`Could not export: ${e.message}`);
+      setFailure({ tabUid: activeTab.uid, message: `Could not export: ${e.message}` });
     }
   };
 
@@ -113,10 +113,10 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
           PGN
         </MenuItem>
       </Menu>
-      {failure && (
+      {failure?.tabUid === activeTab.uid && (
         <Snackbar open>
           <Alert severity="error" onClose={() => setFailure(null)}>
-            {failure}
+            {failure.message}
           </Alert>
         </Snackbar>
       )}
