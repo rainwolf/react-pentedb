@@ -12,18 +12,18 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
-import docsReducer, { openTab } from '../../model/docSlice';
+import docsReducer, { openTab, activateTab } from '../../model/docSlice';
 import { createTree, addMove, mainline } from '../../model/gameTree';
-import { exportAnalysisSgf, exportGameSgf } from '../../export/sgf';
-import { exportGamePgn } from '../../export/pgn';
+import { exportAnalysisSgf, parseSgf } from '../../export/sgf';
+import { exportGamePgn, parsePgn } from '../../export/pgn';
 
 const apiMock = vi.hoisted(() => ({
   useGameQuery: vi.fn(() => ({ data: undefined, isLoading: true })),
 }));
-vi.mock('../../app/api', () => ({ useGameQuery: apiMock.useGameQuery, useCollectionGameQuery: () => ({ data: undefined }) }));
+vi.mock('../../app/api', () => ({ useGameQuery: apiMock.useGameQuery, useCollectionGameQuery: () => ({ data: undefined }), useAnalysisQuery: () => ({ data: undefined }) }));
 
 // eslint-disable-next-line import/first
 import ExportMenu, { sanitizeFilename, exportFilename } from './ExportMenu';
@@ -169,17 +169,18 @@ describe('ExportMenu — analysis tab', () => {
 
 describe('ExportMenu — game tab', () => {
   const header = {
+    gid: 1,
+    source: 'archive',
     game: 1,
+    player1: { name: 'Alice', rating: 1900, nameColor: 0, crown: 0 },
+    player2: { name: 'Bob', rating: 1850, nameColor: 0, crown: 0 },
+    winner: 1,
     site: 'pente.org',
     event: 'Ladder',
     round: '3',
     section: null,
-    date: '2025-06-01',
-    player1: { name: 'Alice', rating: 1900 },
-    player2: { name: 'Bob', rating: 1850 },
-    result: 'player1',
-    rated: true,
-    timeControl: '1d',
+    playDate: '2025-06-01T23:30:00Z',
+    moveCount: 3,
   };
 
   function gameStore() {
@@ -195,31 +196,59 @@ describe('ExportMenu — game tab', () => {
     });
   }
 
-  test('"SGF (game)" downloads a Blob equal to exportGameSgf output using the fetched header', async () => {
+  test('"SGF (game)" carries the server header\'s players, result and date, and is named after that date', async () => {
     apiMock.useGameQuery.mockReturnValue({ data: { header, moves: [180, 200, 220] }, isLoading: false });
-    const store = gameStore();
-    const tab = store.getState().docs.tabs[0];
-    renderWith(store, <ExportMenu />);
+    renderWith(gameStore(), <ExportMenu />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'SGF (game)' }));
 
-    const text = await capturedBlob.text();
-    expect(text).toBe(exportGameSgf(header, mainline(tab.tree)));
-    expect(capturedAnchor.download).toMatch(/^Alice_vs_Bob-2025-06-01\.sgf$/);
+    const { header: read, moves } = parseSgf(await capturedBlob.text());
+    expect(read).toMatchObject({
+      game: 1,
+      player1: { name: 'Alice', rating: 1900 },
+      player2: { name: 'Bob', rating: 1850 },
+      site: 'pente.org',
+      event: 'Ladder',
+      round: '3',
+      result: 'player1',
+      date: '06/01/2025',
+    });
+    expect(moves).toEqual([180, 200, 220]);
+    expect(capturedAnchor.download).toBe('Alice_vs_Bob-2025-06-01.sgf');
   });
 
-  test('"PGN" on a game tab uses the fetched header and the mainline moves', async () => {
+  test('"PGN" carries the server header\'s players, result and date, and is named after that date', async () => {
     apiMock.useGameQuery.mockReturnValue({ data: { header, moves: [180, 200, 220] }, isLoading: false });
-    const store = gameStore();
-    const tab = store.getState().docs.tabs[0];
-    renderWith(store, <ExportMenu />);
+    renderWith(gameStore(), <ExportMenu />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'PGN' }));
 
-    const text = await capturedBlob.text();
-    expect(text).toBe(exportGamePgn(header, mainline(tab.tree)));
+    const [{ header: read, moves }] = parsePgn(await capturedBlob.text());
+    expect(read).toMatchObject({
+      game: 1,
+      player1: { name: 'Alice', rating: 1900 },
+      player2: { name: 'Bob', rating: 1850 },
+      site: 'pente.org',
+      event: 'Ladder',
+      round: '3',
+      result: 'player1',
+      date: '06/01/2025',
+    });
+    expect(moves).toEqual([180, 200, 220]);
+    expect(capturedAnchor.download).toBe('Alice_vs_Bob-2025-06-01.pgn');
+  });
+
+  test('a game without a date is named after today', () => {
+    apiMock.useGameQuery.mockReturnValue({ data: { header: { ...header, playDate: null }, moves: [180] }, isLoading: false });
+    renderWith(gameStore(), <ExportMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'PGN' }));
+
+    const today = new Date().toISOString().slice(0, 10);
+    expect(capturedAnchor.download).toBe(`Alice_vs_Bob-${today}.pgn`);
   });
 
   test('"SGF (game)" and "PGN" are disabled until the header has loaded', () => {
@@ -236,6 +265,40 @@ describe('ExportMenu — game tab', () => {
     expect(
       screen.getByRole('menuitem', { name: 'SGF (analysis tree)' }).getAttribute('aria-disabled')
     ).not.toBe('true');
+  });
+});
+
+describe('ExportMenu — an export that fails', () => {
+  const open = (item) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: item }));
+  };
+  const scratch = (moves) =>
+    makeStore({ id: 's', kind: 'scratch', title: 'S', game: 19, tree: treeFromLine(moves).tree, cursorPath: [] });
+
+  test.each(['SGF (analysis tree)', 'SGF (game)', 'PGN'])('%s shows a message and downloads nothing', async (item) => {
+    renderWith(scratch([180, 999]), <ExportMenu />);
+    open(item);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/could not export/i);
+    expect(capturedBlob).toBeNull();
+  });
+
+  test('the message belongs to its tab', async () => {
+    const store = scratch([180, 999]);
+    renderWith(store, <ExportMenu />);
+    open('PGN');
+    await screen.findByRole('alert');
+    act(() => { store.dispatch(openTab({ id: 'other', kind: 'scratch', title: 'O', game: 1 })); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    act(() => { store.dispatch(activateTab('s')); });
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  test('a line with a pass downloads', async () => {
+    renderWith(scratch([180, 361]), <ExportMenu />);
+    open('PGN');
+    expect(parsePgn(await capturedBlob.text())[0].moves).toEqual([180, 361]);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

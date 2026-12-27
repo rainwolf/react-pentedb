@@ -15,6 +15,8 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/re
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import { exportGamePgn } from '../../export/pgn';
+import { exportAnalysisSgf } from '../../export/sgf';
+import { createTree, addMove } from '../../model/gameTree';
 
 const apiMock = vi.hoisted(() => ({
   useImportGamesMutation: vi.fn(),
@@ -32,7 +34,6 @@ import ImportDialog, {
   centerCell,
   firstMoveMustBeCenter,
   validateMoves,
-  resultToWinner,
   toGamePayload,
   resolveBatchOutcome,
   runImport,
@@ -135,6 +136,32 @@ describe('validateMoves — center-first + range', () => {
     expect(validateMoves(1, [CENTER, 99999]).ok).toBe(false);
   });
 
+  test('after two passes in Go only stones can follow', () => {
+    expect(validateMoves(19, [60, 361, 361, 60])).toEqual({ ok: true });
+    const v = validateMoves(19, [60, 361, 361, 5]);
+    expect(v.ok).toBe(false);
+    expect(v.reason).toMatch(/move 4 .*two passes/i);
+  });
+
+  test('a file with an empty cell after two passes is an invalid row, also in a variation', () => {
+    const line = [60, 361, 361, 5];
+    const tree = (...lines) =>
+      lines.reduce((t, moves) => {
+        let path = [];
+        return moves.reduce((acc, m) => {
+          const res = addMove(acc, path, m);
+          path = res.path;
+          return res.tree;
+        }, t);
+      }, createTree());
+    const row = (...lines) =>
+      parseImportText('a.sgf', exportAnalysisSgf({ name: 'A', game: 19, tree: tree(...lines) }))[0];
+    expect(row([60, 361, 361, 60], [60, 72]).status).toEqual({ ok: true });
+    expect(row(line).status.ok).toBe(false);
+    expect(row([60, 72], line).status.ok).toBe(false);
+    expect(parseImportText('g.pgn', exportGamePgn({ game: 19 }, line))[0].status.ok).toBe(false);
+  });
+
   test('go/swap variants do not force a centre opener', () => {
     expect(firstMoveMustBeCenter(1)).toBe(true);
     expect(firstMoveMustBeCenter(19)).toBe(false); // go
@@ -143,14 +170,18 @@ describe('validateMoves — center-first + range', () => {
 });
 
 // ===================================================================================
-// toGamePayload / resultToWinner — the wire games-array shape
+// toGamePayload — a preview row becomes the wire game (conversions: gameRecord.test.js)
 // ===================================================================================
 describe('toGamePayload builds the import wire shape', () => {
-  test('winner is derived from the canonical result', () => {
-    expect(resultToWinner('player1')).toBe(1);
-    expect(resultToWinner('player2')).toBe(2);
-    expect(resultToWinner('draw')).toBe(0);
-    expect(resultToWinner(undefined)).toBe(0);
+  test('a dated, drawn PGN game sends winner 3 and an ISO date', () => {
+    const [row] = parseImportText(
+      'draw.pgn',
+      exportGamePgn(
+        { game: 1, player1: { name: 'Alice' }, player2: { name: 'Bob' }, result: 'draw', date: '07/18/2026' },
+        [CENTER, 199]
+      )
+    );
+    expect(toGamePayload(row)).toMatchObject({ winner: 3, playDate: '2026-07-18T12:00:00Z' });
   });
 
   test('players are plain name strings; unset header fields are null', () => {
@@ -254,6 +285,44 @@ describe('parseImportText — preview rows', () => {
     const rows = parseImportText('bad.pgn', illegalPgn());
     expect(rows[0].status.ok).toBe(false);
     expect(rows[0].status.reason).toBeTruthy();
+  });
+});
+
+describe('parseImportText — variants and passes', () => {
+  const analysisSgf = (game, tree) => exportAnalysisSgf({ name: 'Study', game, tree });
+  const line = (...cells) => cells.reduceRight((kids, m) => [{ m, ...(kids && { kids }) }], undefined);
+
+  test.each([17, 20, 27, 32])('an exported analysis of variant %i is a valid row of that variant', (game) => {
+    const first = centerCell(game);
+    const [row] = parseImportText('a.sgf', analysisSgf(game, { root: { m: null, kids: line(first, first + 1) } }));
+    expect(row).toMatchObject({ gameId: game, status: { ok: true }, moves: [first, first + 1] });
+  });
+
+  test('a turn-based SGF is a row of the standard variant', () => {
+    const [row] = parseImportText('tb.sgf', '(;GM[151] DBNM[x] PW[a] PB[b](;B[K10];W[J10]))');
+    expect(row).toMatchObject({ gameId: 1, variant: 'pente', status: { ok: true } });
+    expect(toGamePayload(row).game).toBe(1);
+  });
+
+  test('an SGF of a game the workbench does not have is refused', () => {
+    const [row] = parseImportText('go.sgf', '(;GM[1] DBNM[x](;B[K10]))');
+    expect(row.status).toEqual({ ok: false, reason: 'Unknown or unsupported variant' });
+  });
+
+  test('a line with a pass is valid in Go and Renju, not in Pente', () => {
+    expect(parseImportText('g.pgn', exportGamePgn({ game: 21 }, [40, 81, 81]))[0]).toMatchObject({
+      moves: [40, 81, 81], status: { ok: true },
+    });
+    expect(parseImportText('r.pgn', exportGamePgn({ game: 31 }, [112, 225]))[0].status).toEqual({ ok: true });
+    expect(parseImportText('p.pgn', '[Game "Pente"]\n\n1. K10 pass')[0].status.ok).toBe(false);
+  });
+
+  test('a pass in a side variation is checked too', () => {
+    const branch = (pass) => ({ root: { m: null, kids: [{ m: centerCell(1), kids: [{ m: 1 }, { m: pass }] }] } });
+    expect(parseImportText('g.sgf', analysisSgf(19, branch(361)))[0].status).toEqual({ ok: true });
+    expect(parseImportText('p.sgf', analysisSgf(1, branch(361)))[0].status).toEqual({
+      ok: false, reason: 'A variation has a move off the board',
+    });
   });
 });
 

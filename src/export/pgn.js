@@ -4,10 +4,11 @@
 //
 // Ambiguities §9 touched here: §9.6 (Player Type always written) resolved inline below.
 
-import { cellToAlpha, alphaToCell } from './coords';
+import { moveToText, textToMove } from './coords';
 import { getName, getGameId, parseTimeControl } from './sgf';
 
 const CRLF = '\r\n'; // §0 shared line separator
+const PASS = 'pass';
 
 export class PgnError extends Error {
   constructor({ line, message }) {
@@ -68,8 +69,8 @@ export function exportGamePgn(header, moves) {
   const moveTokens = [];
   for (let idx = 0; idx < moves.length; idx += 2) {
     const num = idx / 2 + 1;
-    let pair = `${num}. ${cellToAlpha(moves[idx])}`;
-    if (idx + 1 < moves.length) pair += ` ${cellToAlpha(moves[idx + 1])}`;
+    let pair = `${num}. ${moveToText(moves[idx], h.game, PASS)}`;
+    if (idx + 1 < moves.length) pair += ` ${moveToText(moves[idx + 1], h.game, PASS)}`;
     moveTokens.push(pair);
   }
   const moveLine = moveTokens.join(' ');
@@ -135,7 +136,7 @@ function buildHeader(raw) {
 
 // Parse a move-text region (array of {text, line}) into a flat cell list. Move-number tokens
 // ("1.") and a trailing result token are skipped; an invalid coordinate throws PgnError.
-function parseMoves(moveLines) {
+function parseMoves(moveLines, game) {
   const out = [];
   for (const { text, line } of moveLines) {
     const tokens = text.split(/\s+/).filter(Boolean);
@@ -144,7 +145,7 @@ function parseMoves(moveLines) {
       if (RESULT_TOKENS.has(tok)) continue; // trailing result
       let cell;
       try {
-        cell = alphaToCell(tok);
+        cell = textToMove(tok, game, PASS);
       } catch (e) {
         throw new PgnError({ line, message: `invalid move coordinate ${JSON.stringify(tok)}` });
       }
@@ -180,9 +181,8 @@ export function parsePgn(text) {
     }
   });
 
-  return games.map((gme) => ({
-    header: buildHeader(gme.raw),
-    moves: parseMoves(gme.moveLines),
-    warnings: [],
-  }));
+  return games.map((gme) => {
+    const header = buildHeader(gme.raw);
+    return { header, moves: parseMoves(gme.moveLines, header.game), warnings: [] };
+  });
 }

@@ -20,6 +20,7 @@ vi.mock('../../app/api', () => ({
   useCollectionGameQuery: vi.fn(),
   useDeleteCollectionGameMutation: vi.fn(),
   useGameQuery: vi.fn(),
+  useAnalysisQuery: vi.fn(() => ({ data: undefined })),
 }));
 
 // eslint-disable-next-line import/first

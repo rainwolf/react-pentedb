@@ -29,6 +29,8 @@ vi.mock('../../app/api', () => ({
   usePositionStatsQuery: vi.fn(),
   useGamesSearchQuery: vi.fn(),
   useGameQuery: vi.fn(),
+  useCollectionGameQuery: vi.fn(() => ({ data: undefined })),
+  useAnalysisQuery: vi.fn(() => ({ data: undefined })),
   usePingQuery: vi.fn(),
 }));
 
@@ -67,6 +69,8 @@ import StatsRows, { sortedRows, totalsRow, moveLabel } from './StatsRows';
 import HeatOverlay from './HeatOverlay';
 // eslint-disable-next-line import/first
 import BoardHeatOverlay from './BoardHeatOverlay';
+// eslint-disable-next-line import/first
+import BoardPane from '../viewer/BoardPane';
 // eslint-disable-next-line import/first
 import ExplorerPanel from './ExplorerPanel';
 // eslint-disable-next-line import/first
@@ -274,9 +278,9 @@ describe('usableCandidates — occupied cells excluded before the heat domain', 
     expect(usableCandidates(cands, occupiedCells(1, capture)).map((c) => c.move)).toEqual([181, 179, 100]);
   });
 
-  test('occupiedCells keeps a played pass on every board size', () => {
+  test('occupiedCells never counts a played pass: passing again stays a candidate', () => {
     for (const [game, n] of [[19, 19], [21, 9], [23, 13], [31, 15]]) {
-      expect(occupiedCells(game, [0, n * n, 5])).toEqual([0, n * n, 5]);
+      expect(occupiedCells(game, [0, n * n, 5])).toEqual([0, 5]);
     }
   });
 
@@ -854,7 +858,7 @@ describe('BoardHeatOverlay — disc drives the shared hover cell and plays on cl
 
   test('clicking a board disc plays that LOCAL move (click-to-play parity with a list row)', () => {
     const store = makeBoardStore([180], 1); // rotation 1 — disc sits at a rotated display cell
-    const { container } = renderWith(store, <BoardHeatOverlay />);
+    const { container } = renderWith(store, <BoardPane />);
     const disc = container.querySelector('circle[data-canonical="200"]');
     fireEvent.click(disc);
     // LOCAL move applied (no inverse-symmetry): the line extends by 200, not symCell(200,1).

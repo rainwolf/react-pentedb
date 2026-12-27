@@ -16,6 +16,8 @@ vi.mock('../../app/api', () => ({
   usePlayersQuery: vi.fn(),
   useGamesSearchQuery: vi.fn(),
   useGameQuery: vi.fn(),
+  useCollectionGameQuery: vi.fn(() => ({ data: undefined })),
+  useAnalysisQuery: vi.fn(() => ({ data: undefined })),
   usePingQuery: vi.fn(),
 }));
 

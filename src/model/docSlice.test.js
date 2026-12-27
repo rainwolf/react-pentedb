@@ -16,6 +16,7 @@ import reducer, {
   applyTag,
   applyComment,
   markSaved,
+  restoreTab,
   selectActivePosition,
 } from './docSlice';
 import { createTree, addMove, mainline } from './gameTree';
@@ -75,6 +76,19 @@ describe('openTab / activateTab / closeTab', () => {
   });
 });
 
+describe('restoreTab', () => {
+  test('tabs opened after a restore never get the id of a restored tab, not even of a closed one', () => {
+    let s = reducer(init(), restoreTab({ id: 'tab2', kind: 'scratch', title: 'Restored', game: 27 }));
+    s = reducer(s, openTab({ title: 'New 1', game: 27 }));
+    s = reducer(s, openTab({ title: 'New 2', game: 27 }));
+    expect(new Set(s.tabs.map((t) => t.id)).size).toBe(3);
+    s = reducer(s, restoreTab({ id: 'tab9', kind: 'scratch', title: 'Restored too', game: 27 }));
+    s = reducer(s, closeTab('tab9'));
+    for (let i = 0; i < 9; i += 1) s = reducer(s, openTab({ game: 27 }));
+    expect(s.tabs.map((t) => t.id)).not.toContain('tab9');
+  });
+});
+
 describe('cursor navigation', () => {
   function withLinear() {
     let s = init();
@@ -124,14 +138,14 @@ describe('editing', () => {
     s = reducer(s, applyMove(180));
     expect(active(s).dirty).toBe(true);
     expect(active(s).cursorPath).toEqual([0]);
-    expect(selectActivePosition({ docs: s })).toEqual({ game: 27, moves: [180], cursorPath: [0] });
+    expect(selectActivePosition({ docs: s })).toEqual({ uid: active(s).uid, game: 27, moves: [180], cursorPath: [0] });
   });
 
   test('markSaved clears the dirty flag', () => {
     let s = init();
     s = reducer(s, openTab({ id: 'g', kind: 'game', title: 'G', game: 27 }));
     s = reducer(s, applyMove(180));
-    s = reducer(s, markSaved());
+    s = reducer(s, markSaved({ tab: active(s) }));
     expect(active(s).dirty).toBe(false);
   });
 
@@ -152,10 +166,10 @@ describe('selectActivePosition', () => {
     expect(selectActivePosition({ docs: init() })).toBeNull();
   });
 
-  test('reports the game and the move line to the cursor', () => {
+  test('reports the tab, the game and the move line to the cursor', () => {
     let s = init();
     s = reducer(s, openTab({ id: 't', kind: 'analysis', title: 'A', game: 3, tree: linearTree(), cursorPath: [0, 0] }));
-    expect(selectActivePosition({ docs: s })).toEqual({ game: 3, moves: [100, 101], cursorPath: [0, 0] });
+    expect(selectActivePosition({ docs: s })).toEqual({ uid: active(s).uid, game: 3, moves: [100, 101], cursorPath: [0, 0] });
   });
 });
 

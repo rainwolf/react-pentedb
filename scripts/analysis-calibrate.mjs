@@ -8,7 +8,8 @@
 //   A 'worse' flag is "confirmed" when, at the reference level, bucket(played) ranks below
 //   bucket(best) under FIXED thresholds {forced: 11000, heurEdge: 5000} (independent of the
 //   heurEdge under test). Forced kinds are confirmed per kind: 'allows-win' when the reference
-//   played score <= -11000, 'missed-win' when the reference best score >= 11000.
+//   played score <= -11000, 'missed-win' when the reference best score >= 11000. 'loses' (the final
+//   move lost on the spot) needs no search of the played move, only of the alternative.
 //   Prints flags/game and precision for each heurEdge in CANDIDATES.
 //
 // WASM loading follows scripts/ai-smoke.mjs (emscripten glue extended via a prepended
@@ -18,7 +19,7 @@ import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { THRESHOLDS, judgeGame, bucket } from '../src/features/gameAnalysis/judge.js';
+import { THRESHOLDS, WIN_SCORE, judgeGame, bucket } from '../src/features/gameAnalysis/judge.js';
 
 const CANDIDATES = [2000, 3000, 5000, 7000, 9000];
 const REF_T = { forced: 11000, heurEdge: 5000 }; // fixed reference thresholds
@@ -115,6 +116,7 @@ const main = async () => {
   const forced = {
     'allows-win': { flags: 0, confirmed: 0 },
     'missed-win': { flags: 0, confirmed: 0 },
+    loses: { flags: 0, confirmed: 0 },
   };
 
   for (const g of games) {
@@ -139,7 +141,8 @@ const main = async () => {
     const confirmed = (f) => {
       if (!refScores.has(f.ply)) {
         const best = -evalAt(line.slice(0, f.ply).concat(f.best), refLevel).score;
-        const played = -evalAt(line.slice(0, f.ply + 1), refLevel).score;
+        // The engine has nothing to search once the game is over.
+        const played = f.kind === 'loses' ? -WIN_SCORE : -evalAt(line.slice(0, f.ply + 1), refLevel).score;
         refScores.set(f.ply, { best, played });
       }
       const { best, played } = refScores.get(f.ply);

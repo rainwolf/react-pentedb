@@ -7,15 +7,17 @@
 // Every item from the doc's Ambiguities §9 that this file touches is resolved inline with a
 // comment citing the choice made (see §9.1, §9.2, §9.4, §9.7 below).
 
-import { cellToAlpha, alphaToCell } from './coords';
+import { moveToText, textToMove } from './coords';
 
 const CRLF = '\r\n'; // shared line separator (formats.md §0)
+const PASS = ''; // B[] / W[]: the standard SGF pass
 
 // ---------------------------------------------------------------------------------------------
 // Variant name / colour tables (formats.md §2). Exported for reuse by the PGN codec.
 // ---------------------------------------------------------------------------------------------
 
-// §2.1 base ids -> display name. Speed variant = base+1 ("Speed X"); turn-based = base+50.
+// §2.1 base ids -> the server's display name (pente.org GridStateFactory.java:98-147, which has more
+// variants than the doc). Speed variant = base+1 ("Speed X"); turn-based = base+50.
 const BASE_NAMES = {
   1: 'Pente',
   3: 'Keryo-Pente',
@@ -25,10 +27,18 @@ const BASE_NAMES = {
   11: 'Poof-Pente',
   13: 'Connect6',
   15: 'Boat-Pente',
+  17: 'DK-Pente',
+  19: 'Go',
+  21: 'Go (9x9)',
+  23: 'Go (13x13)',
+  25: 'O-Pente',
+  27: 'Swap2-Pente',
+  29: 'Swap2-Keryo',
+  31: 'Renju',
 };
 
 // getGameName(id) — the base name (§2.2): base id, its speed pair (even = base+1), or the
-// base name for a turn-based id (odd 51..65 = base+50).
+// base name for a turn-based id (odd 51..81 = base+50).
 export function getName(id) {
   if (BASE_NAMES[id]) return BASE_NAMES[id];
   if (BASE_NAMES[id - 1]) return `Speed ${BASE_NAMES[id - 1]}`; // even speed id
@@ -43,17 +53,21 @@ export function getDisplayName(id) {
   return getName(id);
 }
 
-// getGameId(name) — reverse map; base names scanned before TB so ambiguous "Pente" -> 1 (§2.2).
+// The workbench's id for an id found in a file: a turn-based game is the same variant as its
+// standard id, and the workbench only knows that one. undefined for an id that has no name here.
+function standardGameId(id) {
+  const standard = BASE_NAMES[id - 50] ? id - 50 : id;
+  return getName(standard) ? standard : undefined;
+}
+
+// getGameId(name) — reverse map (§2.2), turn-based names included.
 const NAME_TO_ID = (() => {
   const m = new Map();
   for (const idStr of Object.keys(BASE_NAMES)) {
     const id = Number(idStr);
     m.set(BASE_NAMES[id], id); // base
     m.set(`Speed ${BASE_NAMES[id]}`, id + 1); // speed pair
-  }
-  for (const idStr of Object.keys(BASE_NAMES)) {
-    const id = Number(idStr);
-    m.set(`Turn-based ${BASE_NAMES[id]}`, id + 50); // TB
+    m.set(`Turn-based ${BASE_NAMES[id]}`, id);
   }
   return m;
 })();
@@ -115,7 +129,7 @@ export class SgfError extends Error {
 
 function moveProps(node, depth, game) {
   const color = getColor(depth, game) === 1 ? 'B' : 'W';
-  let out = `${color}[${cellToAlpha(node.m)}]`;
+  let out = `${color}[${moveToText(node.m, game, PASS)}]`;
   if (node.c) out += `C[${esc(node.c)}]`;
   const glyph = node.tags && node.tags.length ? node.tags[0] : undefined;
   if (glyph && tagForGlyph(glyph)) out += tagForGlyph(glyph);
@@ -295,11 +309,11 @@ function hasMove(props) {
 }
 
 // Convert a node's props into a wire node {m, tags?, c?, kids?}, collecting warnings.
-function wireNodeFromProps(props, warnings) {
+function wireNodeFromProps(props, game, warnings) {
   const mv = props.find((p) => p.name === 'B' || p.name === 'W');
   let cell;
   try {
-    cell = alphaToCell(mv.value);
+    cell = textToMove(mv.value, game, PASS);
   } catch (e) {
     throw new SgfError({ line: mv.line, message: `invalid coordinate ${JSON.stringify(mv.value)}` });
   }
@@ -344,6 +358,7 @@ export function parseSgf(text) {
 
   const gmRaw = first(headerProps, 'GM');
   const gmId = gmRaw != null ? parseInt(gmRaw, 10) - 100 : undefined;
+  const gameId = standardGameId(gmId);
 
   // Build our move tree: header-only nodes (no B/W) are skipped, their children re-parent.
   const root = { m: null, kids: [] };
@@ -351,7 +366,7 @@ export function parseSgf(text) {
     let cur = parent;
     for (const nodeProps of tree.nodes) {
       if (hasMove(nodeProps)) {
-        const child = wireNodeFromProps(nodeProps, warnings);
+        const child = wireNodeFromProps(nodeProps, gameId, warnings);
         cur.kids.push(child);
         cur = child;
       } else {
@@ -373,6 +388,7 @@ export function parseSgf(text) {
     return {
       kind: 'analysis',
       game: gmId != null ? getDisplayName(gmId) : undefined,
+      gameId,
       name: name == null ? undefined : name,
       tree: wireTree,
       warnings,
@@ -395,7 +411,7 @@ export function parseSgf(text) {
     moves.push(n.m);
   }
   const header = {
-    game: gmId,
+    game: gameId,
     dbName: first(headerProps, 'DBNM'),
     name: first(headerProps, 'GN'),
     site: first(headerProps, 'PC'),
@@ -412,6 +428,7 @@ export function parseSgf(text) {
   return {
     kind: 'game',
     game: gmId != null ? getDisplayName(gmId) : undefined,
+    gameId,
     name: header.name == null ? undefined : header.name,
     header,
     moves,

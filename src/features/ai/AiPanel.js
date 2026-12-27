@@ -7,12 +7,12 @@
 //
 // Discipline (brief): ONE request in flight at a time — Hint is disabled while pending and the
 // board is locked (BoardPane reads `thinking`); every rejection is caught — a `cancelled` one is
-// silent (navigation/tab switch), a crash is a visible, retryable error. Leaving the panel while
-// a request is pending cancels it (cleanup effect).
+// silent (navigation/tab switch), a crash is a visible, retryable error. Leaving the panel or the
+// position a request was made for cancels it and unlocks the board.
 //
 // NOTE (wasm-ai-contract.md §6): the engine returns only a move — there is no evaluation score
 // or live "thinking" feed to show. Copy says "suggestion", never "eval". Do not fabricate one.
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
@@ -31,10 +31,13 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 
-import { selectActivePosition, applyMove } from '../../model/docSlice';
+import { selectActivePosition } from '../../model/docSlice';
 import { variantKey, gridSizeForGame } from '../../board/boardGeometry';
+import { playerColor } from '../../board/stoneColor';
+import { evaluateGame } from '../../game/winCheck';
 import { moveLabel } from '../explorer/StatsRows';
 import { buildBoardGame } from '../viewer/boardGameFactory';
+import { playCells, samePosition } from '../viewer/moveEntry';
 import { getAiCapability, requestMove, cancel } from './aiClient';
 import {
   positionSig,
@@ -64,6 +67,8 @@ function prettyVariant(game) {
     .join('-');
 }
 
+const colorName = (game, player) => (playerColor(game, player) === 'white' ? 'White' : 'Black');
+
 export default function AiPanel() {
   const dispatch = useDispatch();
   const activePos = useSelector(selectActivePosition);
@@ -83,26 +88,41 @@ export default function AiPanel() {
   const activeSig = positionSig(activePos);
   const suggestionActive = !!(suggestion && suggestion.sig === activeSig);
 
-  // Mirror `thinking` into a ref so the unmount cleanup (a stable [] effect) can read the LIVE
-  // busy state without re-subscribing on every status change.
-  const thinkingRef = useRef(false);
-  useEffect(() => {
-    thinkingRef.current = thinking;
-  }, [thinking]);
+  // Play vs AI stops at a decided position; Hints and the board stay usable for analysis.
+  const gameOver = useMemo(
+    () => play.on && supported && evaluateGame(activePos.game, activePos.moves).over,
+    [play.on, supported, activePos]
+  );
+
+  // The request in flight, { seen: its position, forPlay: whether it is the AI's own turn rather
+  // than a Hint }, or null. Only the current request may touch the store: a cancelled one settles
+  // later, when another search may already hold the lock.
+  const requestRef = useRef(null);
 
   // Dedup guard for the play-vs-AI effect: the exact position we last fired a reply for. Stops
   // React re-renders / StrictMode double-invokes from launching a second request for one turn.
   const answeredSigRef = useRef(null);
 
-  // Tab switch / navigation away while a search is running: abort it so a stale reply can never
-  // land in a document the user has left. (aiClient.cancel rejects the in-flight promise with
-  // err.cancelled, which our .catch treats silently.)
-  useEffect(
-    () => () => {
-      if (thinkingRef.current) cancel();
-    },
-    []
-  );
+  // Whether that reply failed, so that dismissing the error asks again.
+  const replyFailedRef = useRef(false);
+
+  // Cancel the running search, if any, and unlock the board. If it was the AI's turn, its position
+  // counts as unanswered again; a Hint says nothing about what the AI has answered.
+  const abandonRequest = useCallback(() => {
+    if (!requestRef.current) return;
+    if (requestRef.current.forPlay) answeredSigRef.current = null;
+    requestRef.current = null;
+    cancel();
+    dispatch(requestCancelled());
+  }, [dispatch]);
+
+  useEffect(() => abandonRequest, [abandonRequest]); // panel unmount
+
+  // Cursor move, tab switch or close. Play vs AI then asks again by itself if the AI is to move in
+  // the now active position.
+  useEffect(() => {
+    if (requestRef.current && !samePosition(activePos, requestRef.current.seen)) abandonRequest();
+  }, [activePos, abandonRequest]);
 
   const onError = useCallback(
     (err) => {
@@ -119,83 +139,91 @@ export default function AiPanel() {
     [dispatch]
   );
 
+  // Ask the engine for a move at `seen`; `onReply` gets the cells unless the request was abandoned.
+  // An `onReply` that throws counts as a failed request, so the board does not stay locked.
+  const ask = useCallback(
+    ({ seen, forPlay }, onReply) => {
+      const request = { seen, forPlay };
+      const fail = (err) => {
+        if (forPlay) replyFailedRef.current = true;
+        onError(err);
+      };
+      requestRef.current = request;
+      // Released before the handler runs, so applying the panel's own reply is not "leaving".
+      const ifCurrent = (handler) => (value) => {
+        if (requestRef.current !== request) return;
+        requestRef.current = null;
+        try {
+          handler(value);
+        } catch (err) {
+          fail(err);
+        }
+      };
+      if (forPlay) replyFailedRef.current = false;
+      dispatch(thinkingStarted());
+      requestMove({ game: seen.game, level, openingBook: openingBook ? 1 : 0, moves: seen.moves }).then(
+        ifCurrent(({ moves: cells }) => onReply(cells)),
+        ifCurrent(fail)
+      );
+    },
+    [level, openingBook, dispatch, onError]
+  );
+
   const onHint = useCallback(() => {
     if (!supported || thinking || !activePos) return;
-    const pos = activePos;
-    const sig = positionSig(pos); // bind the reply to THIS position
-    dispatch(thinkingStarted());
-    // Forward the RAW variant id (the engine owns id->rules mapping — aiClient contract).
-    requestMove({ game: pos.game, level, openingBook: openingBook ? 1 : 0, moves: pos.moves })
-      .then(({ moves: cells }) => dispatch(suggestionReceived({ game: pos.game, cells, sig })))
-      .catch(onError);
-  }, [supported, thinking, activePos, level, openingBook, dispatch, onError]);
+    ask({ seen: activePos, forPlay: false }, (cells) =>
+      dispatch(suggestionReceived({ game: activePos.game, cells, sig: positionSig(activePos) }))
+    );
+  }, [supported, thinking, activePos, ask, dispatch]);
 
   const onPlaySuggestion = useCallback(() => {
     // Guard against a stale suggestion (the position moved since it was computed) — never append
     // an old cell onto a different position.
     if (!suggestion || suggestion.sig !== activeSig) return;
-    suggestion.cells.forEach((c) => dispatch(applyMove(c))); // Connect6 pair = two appends
+    dispatch(playCells({ cells: suggestion.cells, seen: activePos }));
     dispatch(clearSuggestion());
-  }, [suggestion, activeSig, dispatch]);
+  }, [suggestion, activeSig, activePos, dispatch]);
 
   const onTogglePlay = useCallback(
     (on) => {
-      if (!on && thinkingRef.current) {
-        cancel();
-        dispatch(requestCancelled());
-      }
+      if (!on) abandonRequest();
       answeredSigRef.current = null; // re-arm so the current position can be answered at once
       dispatch(setPlayOn(on));
     },
-    [dispatch]
+    [dispatch, abandonRequest]
   );
 
   const onChooseColor = useCallback(
     (value) => {
       if (value == null) return;
+      if (requestRef.current?.forPlay) abandonRequest(); // its reply is for the old colour
       answeredSigRef.current = null; // colour change may hand the current turn to the AI
       dispatch(setAiPlayer(value));
     },
-    [dispatch]
+    [dispatch, abandonRequest]
   );
 
   // Play-vs-AI auto-answer. Watches the settled position; when it is the AI's turn (per the
   // engine's own currentPlayer(), which handles Connect6's two-stone turns and the opening
-  // phases) it requests a reply and appends the whole turn into the tree.
+  // phases) it requests a reply and appends the whole turn into the tree. `error` is a dependency
+  // so that dismissing it runs this again.
   useEffect(() => {
-    if (!play.on || !supported || !activePos) return;
+    if (!play.on || !supported || !activePos || gameOver) return;
     if (thinking) return; // single in-flight
     const g = buildBoardGame(activePos.game, activePos.moves);
     if (g.currentPlayer() !== play.aiPlayer) return; // human's turn — wait
-    const sig = `${activePos.game}:${activePos.moves.join('-')}`;
-    if (answeredSigRef.current === sig) return; // already answered this exact position
-    answeredSigRef.current = sig;
-    dispatch(thinkingStarted());
-    requestMove({
-      game: activePos.game,
-      level,
-      openingBook: openingBook ? 1 : 0,
-      moves: activePos.moves,
-    })
-      .then(({ moves: cells }) => {
-        // Apply the ENTIRE reply (two stones for Connect6) while status is still 'thinking',
-        // THEN clear busy — so the mid-pair position (still the AI's turn) can't re-enter this
-        // effect and fire a second request for the same turn.
-        cells.forEach((c) => dispatch(applyMove(c)));
-        dispatch(requestSettled());
-      })
-      .catch(onError);
-  }, [
-    play.on,
-    play.aiPlayer,
-    supported,
-    thinking,
-    activePos,
-    level,
-    openingBook,
-    dispatch,
-    onError,
-  ]);
+    if (answeredSigRef.current === activeSig) return; // already answered this exact position
+    answeredSigRef.current = activeSig;
+    ask({ seen: activePos, forPlay: true }, (cells) => {
+      // Apply the ENTIRE reply (two stones for Connect6) while status is still 'thinking',
+      // THEN clear busy — so the mid-pair position (still the AI's turn) can't re-enter this
+      // effect and fire a second request for the same turn.
+      const outcome = dispatch(playCells({ cells, seen: activePos }));
+      if (outcome === 'illegal') throw new Error('The AI returned a move that cannot be played here.');
+      if (outcome === 'stale') answeredSigRef.current = null; // free to answer the now active position
+      dispatch(requestSettled());
+    });
+  }, [play.on, play.aiPlayer, supported, gameOver, thinking, error, activePos, activeSig, ask, dispatch]);
 
   // ---- render -------------------------------------------------------------------------------
   if (!activePos) {
@@ -282,10 +310,11 @@ export default function AiPanel() {
           severity="error"
           data-testid="ai-error"
           onClose={() => {
-            // Dismissing the error re-arms the play-vs-AI auto-answer for the current position so
-            // a one-off engine hiccup can be retried without toggling the mode off/on. The dedup
-            // guard still blocks a tight loop: a repeat crash just re-raises this same error.
-            answeredSigRef.current = null;
+            // After a failed reply this lets the AI try its turn once more. If that fails too, the
+            // dedup guard holds until the new error is dismissed, so it cannot loop. A failed Hint
+            // leaves the guard alone.
+            if (replyFailedRef.current) answeredSigRef.current = null;
+            replyFailedRef.current = false;
             dispatch(clearError());
           }}
         >
@@ -329,12 +358,17 @@ export default function AiPanel() {
             data-testid="ai-color"
           >
             <ToggleButton value={1} data-testid="ai-color-first">
-              First (Black)
+              First ({colorName(game, 1)})
             </ToggleButton>
             <ToggleButton value={2} data-testid="ai-color-second">
-              Second (White)
+              Second ({colorName(game, 2)})
             </ToggleButton>
           </ToggleButtonGroup>
+          {gameOver && (
+            <Typography variant="body2" data-testid="ai-game-over">
+              The game is over. Step back to play on.
+            </Typography>
+          )}
         </Box>
       )}
 

@@ -2,7 +2,8 @@
 // games/search). The form edits a local DRAFT and APPLIES it to the ui slice: selects (site, event,
 // either-seat, winner, variant) apply at once; text fields (players, round, section, dates) apply on
 // Enter / blur / autocomplete pick; "Search" is an explicit apply; "Clear filters" resets both.
-// The draft re-syncs from the store when the applied filters change elsewhere (chip clear-all).
+// The draft re-syncs from the store when the applied filters change elsewhere (chip clear-all) and
+// when the variant changes: the store then drops the per-variant fields, the form only follows.
 //
 // Player-name autocomplete debounces locally (300ms, 2-char minimum) before calling
 // usePlayersQuery — the api slice deliberately has no debounce of its own.
@@ -18,7 +19,7 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { usePlayersQuery } from '../../app/api';
-import { selectFilters, setFilters, clearFilters } from '../../app/uiSlice';
+import { selectFilters, selectFiltersGame, setFilters, clearFilters } from '../../app/uiSlice';
 import useVenueOptions from './useVenueOptions';
 
 export const DEFAULT_DRAFT = {
@@ -180,10 +181,11 @@ function PlayerField({ label, value, onChange, onPick, onCommit, rating, onRatin
   );
 }
 
-export default function FilterForm({ initialGame = 1, syncGame, onVariantChange }) {
+export default function FilterForm({ onVariantChange }) {
   const dispatch = useDispatch();
   const applied = useSelector(selectFilters);
-  const [draft, setDraft] = useState(() => draftFromFilters(applied, initialGame));
+  const filtersGame = useSelector(selectFiltersGame);
+  const [draft, setDraft] = useState(() => draftFromFilters(applied, filtersGame));
   const update = (patch) => setDraft((d) => ({ ...d, ...patch }));
   // Apply `next` (a full draft) to the store and keep the local draft in step.
   const applyDraft = (next) => {
@@ -198,21 +200,21 @@ export default function FilterForm({ initialGame = 1, syncGame, onVariantChange 
     if (e.key === 'Enter') commitDraft();
   };
 
-  // Follow the active tab's game (tab switch, route load). site/event are per-variant names, so
-  // they reset - and the APPLIED filters follow (a stale site would silently filter the new
-  // variant). No onVariantChange (the workbench is already there - no loop).
-  useEffect(() => {
-    if (syncGame == null || draft.game === syncGame) return;
-    applyDraft({ ...draft, game: syncGame, site: '', event: '' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncGame]);
-
-  // The applied filters changed from outside this form (chips' clear-all): pull the draft to match.
+  // The store changed from outside this form. Another variant: take over only the per-variant
+  // fields, so text typed in the others but not applied yet survives. Otherwise (chips' clear-all)
+  // pull the whole draft to match.
   const appliedKey = JSON.stringify(applied ?? null);
   useEffect(() => {
-    setDraft((d) => (JSON.stringify(buildFilters(d)) === appliedKey ? d : draftFromFilters(applied, d.game)));
+    setDraft((d) => {
+      const stored = draftFromFilters(applied, filtersGame);
+      if (d.game !== filtersGame) {
+        const { game, site, event, round, section } = stored;
+        return { ...d, game, site, event, round, section };
+      }
+      return JSON.stringify(buildFilters(d)) === appliedKey ? d : stored;
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appliedKey]);
+  }, [appliedKey, filtersGame]);
 
   const { variants, sites, events } = useVenueOptions(draft.game, draft.site);
 
@@ -242,11 +244,8 @@ export default function FilterForm({ initialGame = 1, syncGame, onVariantChange 
           fullWidth
           label="Variant"
           value={draft.game}
-          onChange={(e) => {
-            const game = Number(e.target.value);
-            commit({ game, site: '', event: '' });
-            if (onVariantChange) onVariantChange(game); // workbench follows the variant at once
-          }}
+          // The workbench switches to a tab of that variant; the store and this form follow it.
+          onChange={(e) => onVariantChange(Number(e.target.value))}
         >
           {variantOptions.map((v) => (
             <MenuItem key={v.game} value={v.game}>

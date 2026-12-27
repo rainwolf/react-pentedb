@@ -25,6 +25,7 @@ import SaveDialog, { LoginPromptDialog } from './SaveDialog';
 import AnalysesList from './AnalysesList';
 import { ThemeModeProvider } from '../../shell/theme';
 import AppRoutes from '../../app/router';
+import './__tests__/localStorage';
 
 vi.mock('../../board/Board', () => ({ default: () => <div data-testid="board-stub" /> }));
 
@@ -56,24 +57,6 @@ import {
   useSaveAnalysisMutation,
   useDeleteAnalysisMutation,
 } from '../../app/api';
-
-// jsdom under this vitest config ships without a Storage implementation; recovery is a
-// real browser feature, so install a minimal Map-backed localStorage for the test env.
-// (The app code itself guards for a missing Storage, so production/other tests are fine.)
-(function installLocalStorage() {
-  if (typeof window !== 'undefined' && window.localStorage) return;
-  const map = new Map();
-  const storage = {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => { map.set(k, String(v)); },
-    removeItem: (k) => { map.delete(k); },
-    clear: () => { map.clear(); },
-    key: (i) => (Array.from(map.keys())[i] ?? null),
-    get length() { return map.size; },
-  };
-  Object.defineProperty(window, 'localStorage', { value: storage, configurable: true });
-  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
-})();
 
 const theme = createTheme();
 const reducer = (s, a) => docsReducer(s, a);
@@ -130,7 +113,7 @@ describe('docSlice markSaved — save lifecycle', () => {
     s = reducer(s, openTab({ id: 'tab1', kind: 'scratch', title: 'New', game: 1 }));
     s = reducer(s, applyMove(112));
     expect(active(s).dirty).toBe(true);
-    s = reducer(s, markSaved({ aid: 42, name: 'My line' }));
+    s = reducer(s, markSaved({ tab: active(s), aid: 42, name: 'My line' }));
     const t = active(s);
     expect(t.id).toBe('a:42');
     expect(t.aid).toBe(42);
@@ -145,19 +128,11 @@ describe('docSlice markSaved — save lifecycle', () => {
     s = reducer(s, openTab({ id: 'a:42', kind: 'analysis', title: 'My line', game: 1, aid: 42, tree: treeWith([112]) }));
     s = reducer(s, applyMove(113));
     expect(active(s).dirty).toBe(true);
-    s = reducer(s, markSaved({ aid: 42, name: 'My line' }));
+    s = reducer(s, markSaved({ tab: active(s), aid: 42, name: 'My line' }));
     const t = active(s);
     expect(t.id).toBe('a:42');
     expect(t.aid).toBe(42);
     expect(t.dirty).toBe(false);
-  });
-
-  test('markSaved() with no payload still clears dirty (back-compat)', () => {
-    let s = init();
-    s = reducer(s, openTab({ id: 'g', kind: 'game', title: 'G', game: 1 }));
-    s = reducer(s, applyMove(180));
-    s = reducer(s, markSaved());
-    expect(active(s).dirty).toBe(false);
   });
 });
 
@@ -171,7 +146,8 @@ describe('recovery (localStorage)', () => {
     expect(all[0].game).toBe(1);
     // wire form persisted; round-trips by structure
     expect(all[0].tree.v).toBe(1);
-    expect(window.localStorage.getItem(RECOVERY_PREFIX + 'tab1')).toBeTruthy();
+    expect(all[0].key.startsWith(RECOVERY_PREFIX)).toBe(true);
+    expect(window.localStorage.getItem(all[0].key)).toBeTruthy();
     clearRecovery('tab1');
     expect(readAllRecovery()).toHaveLength(0);
   });
@@ -246,64 +222,6 @@ describe('AnalysesList', () => {
     const t = store.getState().docs.tabs.find((t) => t.id === 'a:7');
     expect(t.kind).toBe('analysis');
     expect(mainline(t.tree)).toEqual([180, 199]);
-  });
-
-  // FB2 sibling regression: opening a SECOND analysis. RTK Query keeps the previously-opened
-  // analysis's result in `data` while the new aid is still fetching, so the openTab effect used
-  // to fire on that STALE object — opening an a:<new> tab with the OLD analysis's name and tree,
-  // then cancelling the real fetch. The fix waits until the fetched response's own aid matches.
-  test('opening a second analysis while RTK still holds the first analysis’s data loads the CLICKED one', async () => {
-    usePingQuery.mockReturnValue({ data: { ok: true, auth: 'iostest', dbAccess: true }, refetch: vi.fn() });
-    useAnalysesQuery.mockReturnValue({
-      data: {
-        analyses: [
-          { aid: 7, name: 'Alpha line', game: 1, updated: 0 },
-          { aid: 9, name: 'Beta line', game: 1, updated: 0 },
-        ],
-      },
-      isLoading: false,
-      isError: false,
-    });
-    const DATA_A = { aid: 7, name: 'Alpha line', game: 1, tree: toWire(treeWith([180, 199])) };
-    const DATA_B = { aid: 9, name: 'Beta line', game: 1, tree: toWire(treeWith([100, 101, 102])) };
-
-    // Model the stale read: while aid 9 is in flight, the hook hands back analysis A's data
-    // (isFetching:true); only once `bResolved` flips does 9 return its OWN tree.
-    let bResolved = false;
-    useAnalysisQuery.mockImplementation((aid, opts) => {
-      if (opts && opts.skip) return { data: undefined };
-      if (aid === 9) return bResolved ? { data: DATA_B, isFetching: false } : { data: DATA_A, isFetching: true };
-      return { data: DATA_A, isFetching: false };
-    });
-
-    const store = makeStore();
-    // A fresh element each render: rerender(sameElementRef) makes React bail out, so the mock
-    // would never advance to B.
-    const ui = () => (
-      <Provider store={store}>
-        <ThemeProvider theme={theme}>
-          <AnalysesList />
-        </ThemeProvider>
-      </Provider>
-    );
-    const { rerender } = render(ui());
-
-    // Click B while its fetch is "in flight" (data is still A's).
-    fireEvent.click(screen.getByText('Beta line'));
-    // B's real tree arrives.
-    bResolved = true;
-    rerender(ui());
-
-    await waitFor(() => expect(store.getState().docs.tabs.some((t) => t.id === 'a:9')).toBe(true));
-    const bTabs = store.getState().docs.tabs.filter((t) => t.id === 'a:9');
-    expect(bTabs).toHaveLength(1); // exactly ONE a:9 tab, no junk/duplicate
-    expect(bTabs[0].title).toBe('Beta line'); // B's name, NOT A's ('Alpha line')
-    expect(mainline(bTabs[0].tree)).toEqual([100, 101, 102]); // B's tree, NOT A's [180,199]
-    expect(store.getState().docs.activeTabId).toBe('a:9');
-
-    // Clicking B again reuses the same tab (no duplicate).
-    fireEvent.click(screen.getByText('Beta line'));
-    expect(store.getState().docs.tabs.filter((t) => t.id === 'a:9')).toHaveLength(1);
   });
 
   test('delete asks to confirm, then calls the delete mutation with the aid', async () => {

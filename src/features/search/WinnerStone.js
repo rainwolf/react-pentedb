@@ -1,23 +1,19 @@
 // Winner marker for result rows (search + collection). Draws a stone with FIXED colours that
 // match the board, so it never changes with the light/dark theme (a text glyph inherited the
-// theme text colour and flipped). Leaf module: imports only the board geometry helper.
+// theme text colour and flipped). Leaf module: imports only the stone colour rule.
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import { isGoBoard } from '../../board/boardGeometry';
+import { playerColor } from '../../board/stoneColor';
 
 // Board colours: white stone / black stone. Mid-grey border keeps both visible on light and dark rows.
 export const STONE_WHITE = '#ffffff';
 export const STONE_BLACK = '#000000';
 export const STONE_BORDER = '#777';
 
-// Which fixed fill the winner's stone gets. Non-Go: player 1 = white, player 2 = black.
-// Go (game ids 19-24, same rule as the board's game.isGo()): player 1 = black, player 2 = white.
-// Returns null when there is no winner.
+// Which fixed fill the winner's stone gets, or null when there is no winner.
 export function winnerStoneFill(gameId, winner) {
   if (winner !== 1 && winner !== 2) return null;
-  const p1IsBlack = isGoBoard(gameId);
-  const winnerIsBlack = winner === 1 ? p1IsBlack : !p1IsBlack;
-  return winnerIsBlack ? STONE_BLACK : STONE_WHITE;
+  return playerColor(gameId, winner) === 'black' ? STONE_BLACK : STONE_WHITE;
 }
 
 function winnerLabel(header) {

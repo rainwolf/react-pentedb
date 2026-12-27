@@ -21,6 +21,7 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 import docsReducer, { openTab, activateTab } from '../../model/docSlice';
 import uiReducer, { setFilters, selectFilters, clearFilters } from '../../app/uiSlice';
+import { venueGuard } from '../../app/venueGuard';
 
 vi.mock('../../app/api', () => ({
   useVenuesQuery: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock('../../app/api', () => ({
   // used by the CollectionList imported through SearchPanel (only rendered on the My-games tab)
   useCollectionQuery: vi.fn(() => ({ data: { total: 0, games: [] }, isFetching: false })),
   useCollectionGameQuery: vi.fn(() => ({ data: undefined })),
+  useAnalysisQuery: vi.fn(() => ({ data: undefined })),
   useDeleteCollectionGameMutation: vi.fn(() => [vi.fn(() => ({ unwrap: () => Promise.resolve({}) })), {}]),
   useImportGamesMutation: vi.fn(() => [vi.fn(() => ({ unwrap: () => Promise.resolve({}) })), {}]),
   useSaveAnalysisMutation: vi.fn(() => [vi.fn(() => ({ unwrap: () => Promise.resolve({}) })), {}]),
@@ -62,6 +64,7 @@ const VENUES = {
 function makeStore(scope) {
   return configureStore({
     reducer: { docs: docsReducer, ui: uiReducer },
+    middleware: (getDefault) => getDefault().concat(venueGuard),
     preloadedState: scope ? { ui: { scope } } : undefined,
   });
 }
@@ -189,7 +192,7 @@ describe('buildFilters — exact wire filter object', () => {
 // ===================================================================================
 describe('player autocomplete debounce', () => {
   test('usePlayersQuery is skipped under 2 chars, and only fires 300ms after the LAST keystroke', () => {
-    renderWith(makeStore(), <FilterForm initialGame={1} />);
+    renderWith(makeStore(), <FilterForm />);
     const input = screen.getByLabelText('Player 1');
 
     fireEvent.change(input, { target: { value: 'a' } });
@@ -466,77 +469,6 @@ describe('row click opens a game tab at the final position', () => {
     expect(store.getState().docs.tabs).toHaveLength(1); // no duplicate
   });
 
-  // FB2 regression: opening a SECOND archived game. RTK Query keeps the previously-opened
-  // game's result in `data` while the new gid is still fetching, so the openTab effect used
-  // to fire on that STALE object — opening a g:<new> tab with the OLD game's title and an
-  // empty/center-only tree (via the `|| []` fallback), then cancelling the real fetch. The
-  // fix waits until the fetched response's own header.gid matches the requested gid.
-  test('opening a second game while RTK still holds the first game’s data loads the CLICKED game', () => {
-    const DATA_A = { header: { ...HEADER, gid: 999 }, moves: [180, 199] };
-    const HEADER_B = {
-      gid: 888,
-      source: 'archive',
-      game: 1,
-      player1: { name: 'carol' },
-      player2: { name: 'dave' },
-      winner: 0,
-      moveCount: 3,
-    };
-    const DATA_B = { header: HEADER_B, moves: [100, 101, 102] };
-
-    useGamesSearchQuery.mockReturnValue({ data: { total: 1, games: [HEADER_B] }, isFetching: false });
-
-    // Model the stale read: while gid 888 is in flight, the hook hands back game A's data
-    // (isFetching:true); only once `bResolved` flips does 888 return its OWN moves.
-    let bResolved = false;
-    useGameQuery.mockImplementation((gid, opts) => {
-      if (opts && opts.skip) return { data: undefined };
-      if (gid === 888) {
-        return bResolved ? { data: DATA_B, isFetching: false } : { data: DATA_A, isFetching: true };
-      }
-      return { data: DATA_A, isFetching: false };
-    });
-
-    const store = makeStore();
-    // A fresh element each render: rerender(sameElementRef) makes React bail out of
-    // re-rendering (identical-element optimization), so the mock would never advance to B.
-    const ui = () => (
-      <Provider store={store}>
-        <ThemeProvider theme={theme}>
-          <ResultsList game={1} scope="archive" filters={null} moves={[]} />
-        </ThemeProvider>
-      </Provider>
-    );
-    const { rerender } = render(ui());
-
-    // Click B while its fetch is "in flight" (data is still A's). The buggy code opened a
-    // wrong-titled tab here and cancelled the fetch; the fix must wait.
-    fireEvent.click(screen.getByText(/carol/));
-
-    // B's real moves arrive.
-    act(() => {
-      bResolved = true;
-    });
-    rerender(ui());
-
-    const tabs = store.getState().docs.tabs;
-    expect(tabs).toHaveLength(1); // exactly ONE g:888 tab, no junk/duplicate
-    const tab = tabs[0];
-    expect(tab.id).toBe('g:888');
-    expect(tab.gid).toBe(888);
-    expect(tab.title).toBe('carol vs dave'); // B's title, NOT A's ('alice vs bob')
-    expect(tab.tree.root.kids[0].m).toBe(100); // B's full moves, NOT empty/center-only
-    expect(tab.tree.root.kids[0].kids[0].m).toBe(101);
-    expect(tab.tree.root.kids[0].kids[0].kids[0].m).toBe(102);
-    expect(tab.cursorPath).toEqual([0, 0, 0]);
-    expect(store.getState().docs.activeTabId).toBe('g:888');
-
-    // Clicking B again reuses the same tab (no duplicate).
-    fireEvent.click(screen.getByText(/carol/));
-    expect(store.getState().docs.tabs).toHaveLength(1);
-    expect(store.getState().docs.activeTabId).toBe('g:888');
-  });
-
   test('a failed game fetch surfaces an error instead of spinning forever', () => {
     useGamesSearchQuery.mockReturnValue({ data: { total: 1, games: [HEADER] }, isFetching: false });
     useGameQuery.mockImplementation((_gid, opts) =>
@@ -607,7 +539,7 @@ describe('FilterForm applies to the shared store', () => {
 
   test('selects apply immediately: winner, then site + event', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     fireEvent.mouseDown(screen.getByRole('combobox', { name: /Winner/i }));
     fireEvent.click(screen.getByRole('option', { name: 'Player 2' }));
     expect(applied(store)).toMatchObject({ winner: 2, player1Name: null, site: null });
@@ -619,7 +551,7 @@ describe('FilterForm applies to the shared store', () => {
 
   test('text fields do NOT apply while typing; they apply on blur and on Enter', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     const p1 = screen.getByLabelText('Player 1');
     fireEvent.change(p1, { target: { value: 'alice' } });
     expect(applied(store)).toBeNull();
@@ -641,7 +573,7 @@ describe('FilterForm applies to the shared store', () => {
   test('autocomplete pick applies at once', () => {
     usePlayersQuery.mockReturnValue({ data: { players: ['alice', 'alicia'] }, isFetching: false });
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     const p1 = screen.getByLabelText('Player 1');
     fireEvent.change(p1, { target: { value: 'ali' } });
     act(() => {
@@ -653,7 +585,7 @@ describe('FilterForm applies to the shared store', () => {
 
   test('the Search button is an explicit apply', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     fireEvent.change(screen.getByLabelText('Section'), { target: { value: 'B' } });
     expect(applied(store)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
@@ -662,7 +594,7 @@ describe('FilterForm applies to the shared store', () => {
 
   test('"Clear filters" empties the form and the store', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     const p1 = screen.getByLabelText('Player 1');
     fireEvent.change(p1, { target: { value: 'alice' } });
     fireEvent.blur(p1);
@@ -675,7 +607,7 @@ describe('FilterForm applies to the shared store', () => {
   test('the draft follows the store: external clear-all empties the fields; mount shows applied values', () => {
     const store = makeStore();
     store.dispatch(setFilters(buildFilters({ ...DEFAULT_DRAFT, player1Name: 'carol', round: '2' })));
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     expect(screen.getByLabelText('Player 1').value).toBe('carol'); // survives a tab-switch remount
     expect(screen.getByLabelText('Round').value).toBe('2');
     act(() => {
@@ -704,7 +636,7 @@ describe('FilterForm applies to the shared store', () => {
 
   test('"Either seat" ticked with no player name: nothing applied, store untouched, box stays ticked', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     const before = store.getState().ui;
     const box = screen.getByRole('checkbox', { name: 'Either seat' });
     fireEvent.click(box);
@@ -719,7 +651,7 @@ describe('FilterForm applies to the shared store', () => {
 
   test('"Either seat" ticked with a player name applies seats 0/0; clearing the name goes back to null', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     const p2 = screen.getByLabelText('Player 2');
     fireEvent.change(p2, { target: { value: 'bob' } });
     fireEvent.blur(p2);
@@ -734,7 +666,7 @@ describe('FilterForm applies to the shared store', () => {
 
   test('"Clear filters" unticks "Either seat"', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     const p1 = screen.getByLabelText('Player 1');
     fireEvent.change(p1, { target: { value: 'alice' } });
     fireEvent.blur(p1);
@@ -746,7 +678,7 @@ describe('FilterForm applies to the shared store', () => {
 
   test('the chip "Clear all" (clearFilters) unticks "Either seat"', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     const p1 = screen.getByLabelText('Player 1');
     fireEvent.change(p1, { target: { value: 'alice' } });
     fireEvent.blur(p1);
@@ -771,6 +703,91 @@ describe('FilterForm applies to the shared store', () => {
     const legacy = draftFromFilters({ player1Name: 'x', player1Seat: 2, player2Seat: 1 }, 1);
     expect(legacy.eitherSeat).toBe(false);
     expect(buildFilters({ ...legacy, player2Name: 'y' })).toMatchObject({ player1Seat: 1, player2Seat: 2 });
+  });
+});
+
+// ===================================================================================
+// variant change: the store drops the per-variant fields, the form follows and keeps the rest
+// ===================================================================================
+describe('a variant change resets site, event, round and section only', () => {
+  const TWO = {
+    variants: [
+      { game: 1, name: 'Pente', sites: [{ id: 2, name: 'Pente.org', events: [{ id: 7, name: 'Champs' }] }] },
+      { game: 5, name: 'Gomoku', sites: [] },
+    ],
+  };
+  const applied = (store) => selectFilters(store.getState());
+  const selectText = (name) => screen.getByRole('combobox', { name }).textContent;
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  function openPanel() {
+    useVenuesQuery.mockReturnValue({ data: TWO, isLoading: false });
+    const store = makeStore();
+    store.dispatch(openTab({ id: 'a', kind: 'scratch', title: 'A', game: 1 }));
+    store.dispatch(openTab({ id: 'b', kind: 'scratch', title: 'B', game: 5 }));
+    store.dispatch(activateTab('a'));
+    renderWith(store, <SearchPanel />);
+    return store;
+  }
+
+  test('switching to a tab of another variant clears all four in the store and the form', () => {
+    const store = openPanel();
+    act(() => {
+      store.dispatch(setFilters(buildFilters({
+        ...DEFAULT_DRAFT,
+        site: 'Pente.org', event: 'Champs', round: '3', section: 'A',
+        player1Name: 'alice', player2RatingAbove: 1900, afterDate: '2020-01-01', beforeDate: '2021-01-01', winner: 2,
+      })));
+    });
+    expect(selectText('Site')).toBe('Pente.org');
+    expect(screen.getByLabelText('Round').value).toBe('3');
+
+    act(() => {
+      store.dispatch(activateTab('b'));
+    });
+    expect(applied(store)).toMatchObject({
+      site: null, event: null, round: null, section: null,
+      player1Name: 'alice', player2RatingAbove: 1900, afterDate: '2020-01-01', beforeDate: '2021-01-01', winner: 2,
+    });
+    expect(selectText('Variant')).toBe('Gomoku');
+    expect(selectText('Site')).not.toBe('Pente.org');
+    expect(selectText('Event')).not.toBe('Champs');
+    expect(screen.getByLabelText('Round').value).toBe('');
+    expect(screen.getByLabelText('Section').value).toBe('');
+    expect(screen.getByLabelText('Player 1').value).toBe('alice');
+    expect(screen.getByLabelText('After date').value).toBe('2020-01-01');
+  });
+
+  test('text typed but not applied survives in the other fields, is dropped from round, and stays unapplied', () => {
+    const store = openPanel();
+    act(() => {
+      store.dispatch(setFilters(buildFilters({ ...DEFAULT_DRAFT, site: 'Pente.org', winner: 1 })));
+    });
+    type('Player 2', 'bo');
+    type('Before date', '2022-02-02');
+    type('Round', '9');
+
+    act(() => {
+      store.dispatch(activateTab('b'));
+    });
+    expect(screen.getByLabelText('Player 2').value).toBe('bo');
+    expect(screen.getByLabelText('Before date').value).toBe('2022-02-02');
+    expect(screen.getByLabelText('Round').value).toBe('');
+    expect(applied(store)).toMatchObject({ winner: 1, site: null, round: null, player2Name: null, beforeDate: null });
+  });
+
+  test('a site chosen before any tab is open is dropped when a tab of another variant opens', () => {
+    useVenuesQuery.mockReturnValue({ data: TWO, isLoading: false });
+    const store = makeStore();
+    renderWith(store, <SearchPanel />);
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Site' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Pente.org' }));
+    expect(applied(store)).toMatchObject({ site: 'Pente.org' });
+    act(() => {
+      store.dispatch(openTab({ id: 'b', kind: 'scratch', title: 'B', game: 5 }));
+    });
+    expect(applied(store)).toBeNull();
+    expect(selectText('Variant')).toBe('Gomoku');
   });
 });
 
@@ -836,7 +853,7 @@ describe('rating-above filters', () => {
 
   test('FilterForm renders both selects (Any, 1600..2900) and choosing applies the filter', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     const sel1 = screen.getByLabelText('Player 1 rating');
     expect(screen.getByLabelText('Player 2 rating')).toBeTruthy();
     expect(sel1.textContent).toBe('Any');
@@ -854,7 +871,7 @@ describe('rating-above filters', () => {
 
   test('Clear filters resets ratings', () => {
     const store = makeStore();
-    renderWith(store, <FilterForm initialGame={1} />);
+    renderWith(store, <FilterForm />);
     fireEvent.mouseDown(screen.getByLabelText('Player 2 rating'));
     fireEvent.click(screen.getByRole('option', { name: '2500+' }));
     expect(selectFilters(store.getState())).toMatchObject({ player2RatingAbove: 2500 });

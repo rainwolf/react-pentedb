@@ -25,6 +25,11 @@ describe('winnerStoneFill', () => {
     expect(winnerStoneFill(19, 2)).toBe(STONE_WHITE);
   });
 
+  test.each([31, 32, 81])('Renju game %i: player 1 opens with black', (game) => {
+    expect(winnerStoneFill(game, 1)).toBe(STONE_BLACK);
+    expect(winnerStoneFill(game, 2)).toBe(STONE_WHITE);
+  });
+
   test('no winner (0, null, undefined) gives no fill', () => {
     expect(winnerStoneFill(1, 0)).toBeNull();
     expect(winnerStoneFill(19, undefined)).toBeNull();

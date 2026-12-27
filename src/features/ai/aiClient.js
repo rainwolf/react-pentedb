@@ -21,10 +21,8 @@ const AI_ASSET_BASE =
 /**
  * Capability probe for a canonical game id.
  * @returns {{supported: boolean, engineGame: number}}
- *   engineGame = the odd base id (even Speed twins collapse to base-1). NOTE: this is a
- *   JS-side grouping only — 2 collapses to 1 here, but the engine itself maps a *literal*
- *   2 to Keryo (3). requestMove() forwards the RAW id, so the engine's quirk is what
- *   actually governs play; engineGame is for UI grouping/labelling (Task 2).
+ *   engineGame = the id the engine is sent: the odd base id, as a Speed twin has the same
+ *   rules. It is required for Speed Pente, because the engine reads a literal 2 as Keryo-Pente.
  */
 export function getAiCapability(game) {
   const engineGame = game % 2 === 0 ? game - 1 : game;
@@ -115,20 +113,26 @@ export function createAiClient(workerFactory) {
     return worker;
   }
 
+  // Callers pass the canonical game id; only this function knows the engine's. The pending entry
+  // keeps the canonical one for the Connect6 decode. aiBase tells the worker where to load
+  // ai.js/ai.wasm.
+  function send(type, { game, level, openingBook, moves }) {
+    const id = (seq += 1);
+    const { engineGame } = getAiCapability(game);
+    return new Promise((resolve, reject) => {
+      const w = ensureWorker(); // in here, so that a worker that cannot be constructed rejects
+      pending.set(id, { resolve, reject, game });
+      w.postMessage({ type, id, game: engineGame, level, openingBook, moves, aiBase: AI_ASSET_BASE });
+    });
+  }
+
   /**
    * Ask the engine for the AI's move.
    * @param {{game:number, level:number, openingBook:(0|1), moves:number[]}} req
    * @returns {Promise<{moves: number[]}>} one cell, or two for Connect6.
    */
   function requestMove({ game, level, openingBook, moves }) {
-    const w = ensureWorker();
-    const id = (seq += 1);
-    return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject, game });
-      // Forward the RAW canonical id (no JS normalization — the engine owns id mapping,
-      // wasm-ai-contract.md §5). aiBase tells the worker where to load ai.js/ai.wasm.
-      w.postMessage({ type: 'move', id, game, level, openingBook, moves, aiBase: AI_ASSET_BASE });
-    });
+    return send('move', { game, level, openingBook, moves });
   }
 
   /**
@@ -138,17 +142,7 @@ export function createAiClient(workerFactory) {
    * @returns {Promise<{moves: number[], score: number}>}
    */
   function requestEval({ game, level, moves }) {
-    const w = ensureWorker();
-    const id = (seq += 1);
-    const engineGame = getAiCapability(game).engineGame;
-    return new Promise((resolve, reject) => {
-      // entry.game stays the RAW id for the Connect6 decode; engineGame (odd base) is
-      // what the engine is sent.
-      pending.set(id, { resolve, reject, game });
-      w.postMessage({
-        type: 'eval', id, game: engineGame, level, openingBook: 0, moves, aiBase: AI_ASSET_BASE,
-      });
-    });
+    return send('eval', { game, level, openingBook: 0, moves });
   }
 
   /**

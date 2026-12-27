@@ -4,7 +4,8 @@ import reducer, {
   openTab, navFirst, navPrev, navTo, deleteBranch, promoteVariation, applyMove, restoreTab, selectActivePosition, isProtectedOpening,
 } from './docSlice';
 import { firstMoveMustBeCenter, centerCell, forcedOpening } from '../board/boardGeometry';
-import { canonicalUrl, parsePositionParams, buildTreeFromMoves } from '../shell/gameTab';
+import { buildTreeFromMoves } from '../shell/gameTab';
+import { canonicalUrl, parseRoute } from '../shell/routeSync';
 import { createTree, addMove } from './gameTree';
 
 const init = () => reducer(undefined, { type: '@@INIT' });
@@ -101,8 +102,8 @@ describe('root siblings next to the centre stone', () => {
 describe('canonicalUrl', () => {
   test('non-default forced variant keeps its URL; route params still parse', () => {
     expect(canonicalUrl({ kind: 'scratch' }, { game: 5, moves: [180] })).toBe('/p/5/180');
-    const parsed = parsePositionParams('5', '180');
-    expect(parsed).toEqual({ game: 5, cells: [180] });
+    const parsed = parseRoute('/p/5/180');
+    expect(parsed).toEqual({ type: 'position', game: 5, cells: [180] });
     expect(buildTreeFromMoves(parsed.cells).path).toEqual([0]);
   });
   test('scratch tab at only the forced opening is "/"', () => {
@@ -118,9 +119,9 @@ describe('empty-board URL carries the variant', () => {
     expect(canonicalUrl({ kind: 'scratch' }, { game: 1, moves: [] })).toBe('/');
   });
 
-  test('parsePositionParams accepts a known game with no moves; rejects unknown', () => {
-    expect(parsePositionParams('19', undefined)).toEqual({ game: 19, cells: [] });
-    expect(parsePositionParams('999', undefined)).toBeNull();
-    expect(parsePositionParams('abc', undefined)).toBeNull();
+  test('parseRoute accepts a known game with no moves; rejects unknown', () => {
+    expect(parseRoute('/p/19')).toEqual({ type: 'position', game: 19, cells: [] });
+    expect(parseRoute('/p/999')).toEqual({ type: 'invalid' });
+    expect(parseRoute('/p/abc')).toEqual({ type: 'invalid' });
   });
 });

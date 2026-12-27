@@ -16,6 +16,8 @@
 // formatCoordinates as PGN, so both dialects import this single module (no SGF-specific
 // formatter) — resolved here in favour of one shared coordinate codec.
 
+import { gridSizeForGame } from '../board/boardGeometry';
+
 const SIZE = 19;
 
 // cell (0..size*size-1) -> coordinate token, e.g. 180 -> "K10". Throws RangeError off-board.
@@ -59,4 +61,15 @@ export function alphaToCell(str) {
   if (row < 1 || row > SIZE) throw new RangeError(`row out of range: ${str}`);
   const y = SIZE - row;
   return x + y * SIZE;
+}
+
+// A pass is no coordinate, and its cell (gridSize squared) is a different one on every board while
+// the files' coordinates are always 19 wide. So the codecs convert moves through these two, each
+// with the text its format uses for a pass.
+export function moveToText(cell, game, passText) {
+  return cell === gridSizeForGame(game) ** 2 ? passText : cellToAlpha(cell);
+}
+
+export function textToMove(text, game, passText) {
+  return text === passText ? gridSizeForGame(game) ** 2 : alphaToCell(text);
 }

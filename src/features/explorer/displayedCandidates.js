@@ -10,11 +10,11 @@ import { gridSizeForGame } from '../../board/boardGeometry';
 export const DEFAULT_EXPLORER_LIMIT = 20;
 
 // The played cells still holding a stone. A capture or poof empties a cell, which makes it legal
-// (and a real candidate) again. A pass (cell = size²) is not on the board and stays excluded.
+// (and a real candidate) again. A pass (cell = size²) takes no cell, so it can be played again.
 export function occupiedCells(game, moves = []) {
   const board = buildBoardGame(game, moves);
   const pass = gridSizeForGame(game) ** 2;
-  return moves.filter((m) => m >= pass || board.getPosition(m) !== 0);
+  return moves.filter((m) => m < pass && board.getPosition(m) !== 0);
 }
 
 export function displayedCandidates(nextMoves = [], occupied = [], sortMode = 'winrate', limit = DEFAULT_EXPLORER_LIMIT) {

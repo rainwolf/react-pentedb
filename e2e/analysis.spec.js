@@ -30,8 +30,7 @@ test.describe.serial('analysis', () => {
     await cell(page, 240).click();
     await expect.poll(() => activeMovesLen(page)).toBe(3);
 
-    // Open the analysis tray; tag + comment the cursor node (240).
-    await page.getByRole('button', { name: 'Show variation tree' }).click();
+    // The analysis tray is open by default; tag + comment the cursor node (240).
     await page.getByRole('button', { name: 'Good', exact: true }).click(); // glyph '!'
     await page.getByLabel('Comment').fill('e2e branch note');
 

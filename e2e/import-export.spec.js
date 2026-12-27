@@ -9,20 +9,11 @@ const { sweep } = require('./helpers/cleanup');
 //      round-trip identically (deep-equal via the window.__PENTEDB__ tree hook).
 //   2. A PGN "as games" import: a duplicate and an invalid record are summarized, and scope=mine
 //      Explorer stats then count the imported game.
-// The exchange Export lives inside the analysis tray (TreeView's "Export tree" menu). All created
+// The exchange Export lives inside the analysis tray (TreeView's "Export tree" menu), which is open by default. All created
 // rows are cleaned up afterward.
 const TMP = path.join(__dirname, '.tmp');
 
-async function ensureTrayOpen(page) {
-  const exportBtn = page.getByRole('button', { name: 'Export tree' });
-  if (!(await exportBtn.isVisible().catch(() => false))) {
-    await page.getByRole('button', { name: 'Show variation tree' }).click();
-    await expect(exportBtn).toBeVisible();
-  }
-}
-
 async function exportVia(page, menuItem, outName) {
-  await ensureTrayOpen(page);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     (async () => {
@@ -77,7 +68,6 @@ test.describe.serial('import / export', () => {
     await cell(page, 200).click();
     await page.keyboard.press('ArrowLeft'); // back to the root move [180]
     await cell(page, 240).click(); // branch: node 180 now has kids [200, 240]
-    await page.getByRole('button', { name: 'Show variation tree' }).click();
     await page.getByRole('button', { name: 'Good', exact: true }).click(); // tag glyph '!'
     const originalWire = await activeTreeWire(page);
 
@@ -119,12 +109,11 @@ test.describe.serial('import / export', () => {
     const firstMove = (await activeMoves(page))[0];
     const goodPgn = await exportVia(page, 'PGN', 'good.pgn');
 
-    // An off-centre scratch game — parses fine, but the client flags it invalid on import.
-    await page.goto('/');
-    await waitBoardReady(page);
-    await cell(page, 100).click();
-    await cell(page, 120).click();
-    const badPgn = await exportVia(page, 'PGN', 'bad.pgn');
+    // The same game with an off-centre opening — parses fine, but the client flags it invalid on
+    // import. The board itself cannot make one: it always places the centre stone first.
+    const badPgn = path.join(TMP, 'bad.pgn');
+    const headers = fs.readFileSync(goodPgn, 'utf8').split(/\r?\n\r?\n/)[0];
+    fs.writeFileSync(badPgn, `${headers}\r\n\r\n1. D4 E5`);
 
     // Import the good game once -> it lands in the collection.
     await openImportDialog(page);

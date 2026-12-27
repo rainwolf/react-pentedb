@@ -15,7 +15,7 @@
 //
 // CANONICAL vs DISPLAY. Everything that leaves this panel toward the model is canonical: the
 // position-stats query uses the canonical line (selectActivePosition().moves, via the debounce
-// hook), a row click dispatches applyMove(canonicalCell), and onHover writes the canonical cell
+// hook), a row click plays the canonical cell (playCells), and onHover writes the canonical cell
 // into the ui slice. Moves coming BACK from the query (nextMoves[].move, via StatsRows) are
 // already in that same local/canonical orientation — the server pre-rotates them before
 // responding (see api.js) — so nothing here re-rotates them. The response's top-level `rotation`
@@ -38,20 +38,19 @@ import {
   selectScope,
   selectEffectiveScope,
   selectHeatOnBoard,
-  selectHeatHoverCell,
   selectExplorerSort,
   selectExplorerLimit,
   selectFilters,
   clearFilters,
   setExplorerLimit,
   setHeatOnBoard,
-  setHeatHoverCell,
   setExplorerSort,
 } from '../../app/uiSlice';
-import { applyMove } from '../../model/docSlice';
+import { playCells } from '../viewer/moveEntry';
 import { gridSizeForGame } from '../../board/boardGeometry';
 import PanelError from '../../shell/PanelError';
 import useDebouncedPosition from './useDebouncedPosition';
+import useHoverCell from './useHoverCell';
 import StatsRows from './StatsRows';
 import ActiveFilters from './ActiveFilters';
 import TextField from '@mui/material/TextField';
@@ -125,7 +124,6 @@ export default function ExplorerPanel() {
 
   const sortMode = useSelector(selectExplorerSort);
   const limit = useSelector(selectExplorerLimit);
-  const hoverCell = useSelector(selectHeatHoverCell);
 
   const nextMoves = (data && data.nextMoves) || [];
   // Exclude candidates already on the board (a backend nextMoves can echo a played cell at 0%)
@@ -134,21 +132,19 @@ export default function ExplorerPanel() {
   // reorders the list (popularity vs win rate); the board heat colouring is unaffected.
   const occupied = useMemo(() => (pos ? occupiedCells(pos.game, pos.moves) : []), [pos]);
   const rows = displayedCandidates(nextMoves, occupied, sortMode, limit);
+  // Hovering a row lights its cell up on the board, through BoardHeatOverlay.
+  const [hoverCell, setHoverCell] = useHoverCell(rows);
   const availableCount = usableCandidates(nextMoves, occupied).length;
   const totalGames = data ? data.totalGames : null;
   const totalWinPct = data ? data.totalWinPct : null;
 
   const handleSelect = useCallback(
     (cell) => {
-      dispatch(applyMove(cell)); // canonical cell — NEVER a display/rotated cell
-      dispatch(setHeatHoverCell(null));
+      dispatch(playCells({ cells: [cell], seen: pos })); // canonical cell — NEVER a display/rotated cell
+      setHoverCell(null);
     },
-    [dispatch]
+    [dispatch, pos, setHoverCell]
   );
-
-  // Hovering a row lifts the canonical cell into the ui slice; BoardHeatOverlay reads it and
-  // brightly highlights that cell on the real board. onHover(null) on mouse-leave clears it.
-  const handleHover = useCallback((cell) => dispatch(setHeatHoverCell(cell)), [dispatch]);
 
   if (!hasPos) {
     return (
@@ -242,7 +238,7 @@ export default function ExplorerPanel() {
           {`${rows.length} of ${availableCount} moves`}
         </Typography>
       )}
-      <StatsRows rows={rows} gridSize={gridSize} onSelect={handleSelect} onHover={handleHover} hoverCell={hoverCell} />
+      <StatsRows rows={rows} gridSize={gridSize} onSelect={handleSelect} onHover={setHoverCell} hoverCell={hoverCell} />
     </Box>
   );
 }

@@ -1,9 +1,8 @@
 // The board and its interaction surface. Reads the active position from docSlice, replays it
 // into a GameClass, and renders the (frozen, copied) <Board>. Responsibilities:
 //   - Place: analysis mode always allows placing at the cursor, so myTurn is passed true; the
-//     copied Board only fires onMove for legal empty cells. A legal click dispatches applyMove
-//     (Task 3 append-vs-variation); an occupied cell no-ops with a brief shake (defensive — the
-//     Board already gates occupied cells, but the guard makes the intent explicit and testable).
+//     copied Board only fires onMove for cells it shows empty. A click plays through playCells;
+//     an illegal cell no-ops with a brief shake.
 //   - Navigate: Alt/Shift + mouse wheel over the board steps prev/next (desktop parity, spec §9);
 //     a plain wheel scrolls the column.
 //   - Rotate: a control cycles the 8 board symmetries as a PURE VIEW transform — the displayed
@@ -24,13 +23,14 @@ import RestartAltIcon from '@mui/icons-material/RestartAlt';
 
 import Board from '../../board/Board';
 import { gridSizeForGame } from '../../board/boardGeometry';
-import { applyMove, navNext, navPrev, selectActivePosition } from '../../model/docSlice';
+import { navNext, navPrev, selectActivePosition } from '../../model/docSlice';
 import { setRotation, selectRotation } from '../../app/uiSlice';
 import { selectAiThinking } from '../ai/aiSlice';
 import AiGhostOverlay from '../ai/AiGhostOverlay';
 import ThreatBands from '../threats/ThreatBands';
 import BoardHeatOverlay from '../explorer/BoardHeatOverlay';
 import { buildBoardGame } from './boardGameFactory';
+import { canPlay, playCells, samePosition } from './moveEntry';
 import { symCell, symMoves, invSymCell } from './boardSymmetry';
 import '../../resources/board.css';
 
@@ -65,6 +65,7 @@ export default function BoardPane({ pointerCoarse } = {}) {
 
   const coarse = detectCoarse(pointerCoarse);
   const gridSize = activePos ? gridSizeForGame(activePos.game) : 19;
+  const tabUid = activePos ? activePos.uid : null;
   const posKey = activePos ? `${activePos.game}:${activePos.moves.join('-')}` : '';
 
   // The displayed move list: canonical moves mapped through the current symmetry, plus the
@@ -85,10 +86,10 @@ export default function BoardPane({ pointerCoarse } = {}) {
 
   // A staged tap-confirm ghost belongs to the position it was placed on. When the active
   // position changes for ANY reason (nav buttons, keyboard, wheel, tab switch — all reflected
-  // in posKey), discard it so Confirm can never commit it into the wrong position.
+  // in posKey and the tab's uid), discard it so Confirm can never commit it into the wrong position.
   useEffect(() => {
     setPending(null);
-  }, [posKey]);
+  }, [posKey, tabUid]);
 
   useEffect(() => () => shakeTimer.current && clearTimeout(shakeTimer.current), []);
 
@@ -98,27 +99,43 @@ export default function BoardPane({ pointerCoarse } = {}) {
     shakeTimer.current = setTimeout(() => setShaking(false), SHAKE_MS);
   }, []);
 
+  const play = useCallback(
+    (cell, seen) => {
+      if (dispatch(playCells({ cells: [cell], seen })) === 'illegal') triggerShake();
+    },
+    [dispatch, triggerShake]
+  );
+
+  // A click or tap on a canonical cell, from the board or from a heat disc over it. `seen` is the
+  // position the user was shown.
+  const enterMove = useCallback(
+    (cell, seen) => {
+      if (aiThinking) return; // board locked while the engine searches
+      if (!coarse) {
+        play(cell, seen);
+        return;
+      }
+      if (!samePosition(activePos, seen)) return;
+      // Tap-confirm: stage, don't commit. Checked against the real position, because the displayed
+      // board includes the staged stone and shows the cells it would capture as empty.
+      if (canPlay(activePos, [cell])) setPending(cell);
+      else triggerShake();
+    },
+    [activePos, aiThinking, coarse, play, triggerShake]
+  );
+
   // Board hands us a DISPLAY cell; map it back to the stored orientation before touching the tree.
   // The REAL <Board> passes `e.target.id` — a STRING flat-index (quotes stripped). Coerce to a
   // number FIRST: invSymCell compares candidates against numeric symCell() outputs with ===, so a
   // string silently matches nothing and the rotation transform no-ops (the Phase-2 live defect).
   const handleMove = useCallback(
     (rawDisplayCell) => {
-      if (!activePos || aiThinking) return; // board locked while the engine searches
+      if (!activePos) return;
       const displayCell = Number(rawDisplayCell);
       if (Number.isNaN(displayCell)) return;
-      const canonical = invSymCell(displayCell, rotation, gridSize);
-      if (coarse) {
-        setPending(canonical); // tap-confirm: stage, don't commit
-        return;
-      }
-      if (boardGame && boardGame.getPosition(displayCell) !== 0) {
-        triggerShake(); // occupied / illegal — no-op with feedback
-        return;
-      }
-      dispatch(applyMove(canonical));
+      enterMove(invSymCell(displayCell, rotation, gridSize), activePos);
     },
-    [activePos, aiThinking, rotation, gridSize, coarse, boardGame, dispatch, triggerShake]
+    [activePos, rotation, gridSize, enterMove]
   );
 
   // A plain wheel scrolls the column as usual; Alt or Shift + wheel steps moves (not Ctrl/Meta,
@@ -140,7 +157,7 @@ export default function BoardPane({ pointerCoarse } = {}) {
 
   const confirmPending = () => {
     if (pending != null) {
-      dispatch(applyMove(pending));
+      play(pending, activePos);
       setPending(null);
     }
   };
@@ -203,7 +220,7 @@ export default function BoardPane({ pointerCoarse } = {}) {
             <ThreatBands rotation={rotation} />
             {/* Candidate heat (explorer) overlaid on the real board; reads shared rotation +
                 toggle + hover cell from the ui slice. No-ops when the toggle is off or no stats. */}
-            <BoardHeatOverlay />
+            <BoardHeatOverlay onMove={enterMove} stagedCell={pending} />
             {aiThinking && (
               <Box
                 data-testid="board-thinking"
