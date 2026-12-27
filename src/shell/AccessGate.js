@@ -31,7 +31,7 @@ export default function AccessGate() {
   // with a failing check the two would replace each other without end.
   const { data, isLoading, error, refetch } = usePingQuery();
   const [mode, toggleTheme] = useThemeModeContext();
-  useUnloadRecovery();
+  useUnloadRecovery(data?.auth);
 
   if (!isLoading && !error && hasDbAccess(data)) return <Outlet />;
 

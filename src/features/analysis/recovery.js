@@ -28,8 +28,8 @@ function ls() {
 }
 
 // Snapshot one tab. `tab` is a docSlice tab ({ id, kind, title, game, gid?, aid?, tree }); the tree
-// is serialized to wire form here so the stored value is plain JSON.
-export function writeRecovery(tab) {
+// is serialized to wire form here so the stored value is plain JSON. `user` is whose work it is.
+export function writeRecovery(tab, user) {
   const store = ls();
   if (!store || !tab || !tab.tree) return;
   try {
@@ -43,6 +43,7 @@ export function writeRecovery(tab) {
         gid: tab.gid,
         aid: tab.aid != null ? tab.aid : null,
         tree: toWire(tab.tree),
+        user: user ?? undefined,
         ts: Date.now(),
       })
     );
@@ -84,9 +85,10 @@ export function discardRecovery(entry) {
 // The unsaved work of `tab` was snapshotted under `oldId`, before a save gave the tab its new id.
 export function moveRecovery(oldId, tab) {
   const store = ls();
-  if (!store || !readEntry(store, keyOf(oldId))) return;
+  const old = store && readEntry(store, keyOf(oldId));
+  if (!old) return;
   clearRecovery(oldId);
-  writeRecovery(tab);
+  writeRecovery(tab, old.user);
 }
 
 // All recovery snapshots, newest first. Malformed entries are skipped rather than thrown.
@@ -101,6 +103,12 @@ export function readAllRecovery() {
     if (entry) out.push(entry);
   }
   return out.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+// The snapshots to offer to `user`: another user's stay stored, for when that user is back. Those
+// without a user are offered to anyone: they are older than this field, or of an anonymous save.
+export function recoveryFor(user) {
+  return readAllRecovery().filter((e) => e.user == null || e.user === user);
 }
 
 // The restoreTab payloads that bring back `entries` (newest first). Two windows can have left

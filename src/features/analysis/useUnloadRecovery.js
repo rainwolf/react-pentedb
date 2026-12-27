@@ -3,18 +3,23 @@
 //
 // Mounted by AccessGate and not by the Workbench: the gate replaces the Workbench when access ends,
 // while the tabs, and the links that leave the page, are still there.
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useStore } from 'react-redux';
 
 import { writeRecovery } from './recovery';
 
-export default function useUnloadRecovery() {
+export default function useUnloadRecovery(authName) {
   const store = useStore();
+  // After a logout the tabs are still the work of the user who was logged in.
+  const user = useRef(null);
+  useEffect(() => {
+    if (authName) user.current = authName;
+  }, [authName]);
   useEffect(() => {
     // Reads the store at unload time, so a dispatch that lands after the last render is included.
     const onBeforeUnload = () => {
       for (const t of store.getState().docs.tabs) {
-        if (t.dirty) writeRecovery(t);
+        if (t.dirty) writeRecovery(t, user.current);
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);

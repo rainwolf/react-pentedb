@@ -10,6 +10,7 @@ import Tab from '@mui/material/Tab';
 import Typography from '@mui/material/Typography';
 import SaveIcon from '@mui/icons-material/Save';
 
+import { usePingQuery } from '../app/api';
 import { activateTab, closeTab, restoreTab } from '../model/docSlice';
 import '../resources/board.css';
 
@@ -28,7 +29,7 @@ import useKeyboardNav from '../features/viewer/useKeyboardNav';
 import useSaveShortcut from '../features/analysis/useSaveShortcut';
 import useAnalysisSave from '../features/analysis/useAnalysisSave';
 import SaveDialog, { LoginPromptDialog, RecoveryDialog } from '../features/analysis/SaveDialog';
-import { discardRecovery, readAllRecovery, tabsToRestore } from '../features/analysis/recovery';
+import { discardRecovery, recoveryFor, tabsToRestore } from '../features/analysis/recovery';
 
 const ExplorerPanel = React.lazy(() => import('../features/explorer/ExplorerPanel'));
 const SearchPanel = React.lazy(() => import('../features/search/SearchPanel'));
@@ -67,8 +68,10 @@ export default function Workbench() {
   useSaveShortcut(requestSave);
 
   // useUnloadRecovery (in AccessGate) writes the snapshots.
+  // AccessGate has the answer to ping before it mounts this.
+  const { data: ping } = usePingQuery();
   // Read once on mount: any snapshots left by a previous visit are offered for restore.
-  const [recoveries, setRecoveries] = useState(() => readAllRecovery());
+  const [recoveries, setRecoveries] = useState(() => recoveryFor(ping?.auth));
   const dismissRecovery = () => {
     recoveries.forEach(discardRecovery);
     setRecoveries([]);

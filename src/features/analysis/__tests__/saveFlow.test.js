@@ -100,7 +100,7 @@ describe('a save that completes after the user moved on', () => {
     await settle(() => release({ aid: 42 }));
     expect(summary()).toEqual([{ id: 'a:42', title: 'Saved A', dirty: true, aid: 42 }, B]);
     const snapshots = readAllRecovery().filter((e) => e.name !== 'B');
-    expect(snapshots).toMatchObject([{ id: 'a:42', aid: 42 }]);
+    expect(snapshots).toMatchObject([{ id: 'a:42', aid: 42, user: 'me' }]);
     expect(mainline(fromWire(snapshots[0].tree))).toEqual([...LINE_A, 183]);
   });
 

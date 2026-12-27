@@ -143,6 +143,26 @@ describe('unsaved work when access is lost', () => {
     await waitFor(() => expect(restoredLines()).toEqual([[180, 181]]));
   });
 
+  test('is kept for its own user when someone else logs in', async () => {
+    await editThenLose({ ok: true, auth: null, dbAccess: false });
+    fireEvent(window, new Event('beforeunload'));
+    const visitAs = async (auth) => {
+      cleanup();
+      store = makeStore();
+      server.reply(PING, { ...ACCESS, auth });
+      renderWorkbench();
+      await screen.findByTestId('board-stub');
+    };
+    await visitAs('someone else');
+    expect(screen.queryByText(/restore unsaved work/i)).toBeNull();
+    expect(lines()).toEqual([[180, 181]]);
+
+    await visitAs('me');
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(restoredLines()).toEqual([[180, 181]]));
+    expect(readAllRecovery()).toEqual([]);
+  });
+
   test('is not replaced by a restored snapshot with the same tab id when access returns', async () => {
     await editThenLose({ ok: true, auth: 'me', dbAccess: false });
     const [live] = store.getState().docs.tabs;
