@@ -23,12 +23,16 @@ React 18 + MUI + Redux Toolkit/RTK Query, built with RSBuild. Served in prod at
   `../react_live_game_room` (don't edit rules logic).
 - `src/app/api.js` — RTK Query slice, contract-locked to the Phase-1 backend.
   `src/app/uiSlice.js` — view prefs (rotation, heatOnBoard, explorerSort, treeExpanded…).
-- `src/shell/` — Workbench (routes `/`, `/g/:gid`, `/p/:game/:moves`, `/a/:aid`),
-  `gameTab.js` (shared tab/URL helpers — extracted to break an import cycle; keep it a leaf).
-- `src/features/` — viewer (BoardPane + overlays), explorer (stats/heat), search,
-  analysis (TreeView diagram, `treeLayout.js`), ai (worker client), threats, exchange.
-- `src/export/` — SGF/PGN codecs, golden-tested; `coords.js` strict `cellToAlpha` for
-  codecs, tolerant `formatMove` for UI.
+- `src/documents/` — owns what a document is (reference, tab id, loading and opening by id).
+- `src/shell/` — Workbench (routes `/`, `/g/:gid`, `/w/:wgid`, `/p/:game[/:moves]`, `/a/:aid`),
+  `routeSync.js` (owns the URL grammar and URL ↔ tab sync), `gameTab.js` (title and tree of a
+  new tab; keep it a leaf: a cycle through it blanked the first render).
+- `src/features/` — viewer (BoardPane + overlays; `moveEntry.js` is the only way UI code adds
+  moves), explorer (stats/heat), search, analysis (TreeView diagram, `treeLayout.js`),
+  ai (worker client), threats, exchange.
+- `src/export/` — SGF/PGN codecs, golden-tested; `gameRecord.js` owns the conversion between
+  server headers and game records; `coords.js` strict `cellToAlpha` for codecs, tolerant
+  `formatMove` for UI.
 - `src/workers/aiWorker.js` + `public/ai/` — WASM engine, byte-copied from
   `../react_mmai/MMAIWASM` (never rebuild here; deploy script refreshes it).
 

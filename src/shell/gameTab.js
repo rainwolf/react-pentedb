@@ -1,11 +1,7 @@
-// Dependency-free tab/title helpers shared by the shell (Workbench.js) and the
-// feature panels (e.g. search/ResultsList.js). Extracted from Workbench.js to break a
-// module-init cycle: Workbench.js lazy-imports the panels, and a panel importing these
-// helpers back from Workbench.js formed Workbench -> ExplorerPanel/SearchPanel ->
-// ResultsList -> Workbench. That cycle left one module's factory unregistered on cold
-// load, which surfaced as a blank first render ("factory is undefined") that only a
-// reload — warming the module cache — could paper over. Keep this module a leaf: it may
-// only import other leaves (the pure gameTree model), never the shell or any feature.
+// Title and tree of a new tab, for documents/documentRef.js and shell/routeSync.js. Keep this module
+// a leaf: it may import only other leaves (the pure gameTree model), never the shell or a feature.
+// An import cycle through it once left a module's factory unregistered on cold load, which showed as
+// a blank first render ("factory is undefined").
 import { createTree, addMove } from '../model/gameTree';
 
 export function gameTitle(header) {
