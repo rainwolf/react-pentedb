@@ -145,7 +145,7 @@ describe('editing', () => {
     let s = init();
     s = reducer(s, openTab({ id: 'g', kind: 'game', title: 'G', game: 27 }));
     s = reducer(s, applyMove(180));
-    s = reducer(s, markSaved());
+    s = reducer(s, markSaved({ tab: active(s) }));
     expect(active(s).dirty).toBe(false);
   });
 

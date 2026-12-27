@@ -53,6 +53,13 @@ export function clearRecovery(tabId) {
   }
 }
 
+// The unsaved work of `tab` was snapshotted under `oldId`, before a save gave the tab its new id.
+export function moveRecovery(oldId, tab) {
+  if (!readAllRecovery().some((entry) => entry.id === oldId)) return;
+  clearRecovery(oldId);
+  writeRecovery(tab);
+}
+
 // All recovery snapshots, newest first. Malformed entries are skipped rather than thrown.
 export function readAllRecovery() {
   const store = ls();

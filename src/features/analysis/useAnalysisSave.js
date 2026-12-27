@@ -7,25 +7,28 @@
 //     - anonymous                   -> snapshot the tab to recovery + open the login prompt
 //     - logged in                   -> open the name dialog
 //   confirmSave(name):
-//     - POST (new) or PUT (has aid) via useSaveAnalysisMutation, then markSaved({aid,name}).
-//       On a first (POST) save markSaved re-keys the tab to `a:<aid>` so further saves PUT
-//       and the URL becomes /a/<aid>. The tab's recovery snapshot is cleared on success.
+//     - POST (new) or PUT (has aid) via useSaveAnalysisMutation, then markSaved, which re-keys the
+//       tab to `a:<aid>` on its first save, so further saves PUT and the URL becomes /a/<aid>.
+//     - The user may cancel the dialog, switch tabs, edit or open another dialog while the request
+//       is out, so the outcome goes to the tab and the dialog it was sent from, not the current ones.
 //
 // Auth is read via usePingQuery (UserMenu's precedent) so it shares the single ping cache.
 import { useCallback, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 
 import { usePingQuery, useSaveAnalysisMutation } from '../../app/api';
 import { markSaved } from '../../model/docSlice';
 import { toWire } from '../../model/gameTree';
-import { documentTabId } from '../../documents/documentRef';
 import { variantKey } from '../../board/boardGeometry';
-import { writeRecovery, clearRecovery } from './recovery';
+import { writeRecovery, clearRecovery, moveRecovery } from './recovery';
 
 const SAVABLE = new Set(['analysis', 'scratch']);
 
+const findTab = (docs, uid) => docs.tabs.find((t) => t.uid === uid) || null;
+
 export default function useAnalysisSave() {
   const dispatch = useDispatch();
+  const store = useStore();
   const { data: ping } = usePingQuery();
   const authName = ping?.auth ?? null;
   const activeTab = useSelector(
@@ -33,9 +36,11 @@ export default function useAnalysisSave() {
   );
   const [saveAnalysis, { isLoading: saving }] = useSaveAnalysisMutation();
 
-  const [dialogOpen, setDialogOpen] = useState(false);
+  // {tabUid}, one object per opened dialog, or null.
+  const [dialog, setDialog] = useState(null);
+  const [failure, setFailure] = useState(null); // {dialog, error}
   const [loginOpen, setLoginOpen] = useState(false);
-  const [error, setError] = useState(null);
+  const dialogTab = useSelector((s) => (dialog ? findTab(s.docs, dialog.tabUid) : null)) || activeTab;
 
   const canSave = !!activeTab && SAVABLE.has(activeTab.kind);
 
@@ -46,43 +51,42 @@ export default function useAnalysisSave() {
       setLoginOpen(true);
       return;
     }
-    setError(null);
-    setDialogOpen(true);
+    setDialog({ tabUid: activeTab.uid });
   }, [activeTab, authName]);
 
   const confirmSave = useCallback(
     async (name) => {
-      if (!activeTab) return;
-      const oldId = activeTab.id;
+      const tab = dialog && findTab(store.getState().docs, dialog.tabUid);
+      if (!tab) return;
       try {
-        const res = await saveAnalysis({
-          aid: activeTab.aid,
+        const { aid } = await saveAnalysis({
+          aid: tab.aid,
           name,
-          game: activeTab.game,
-          tree: toWire(activeTab.tree),
+          game: tab.game,
+          tree: toWire(tab.tree),
         }).unwrap();
-        const newAid = res && res.aid != null ? res.aid : activeTab.aid;
-        dispatch(markSaved({ aid: newAid, name }));
-        clearRecovery(oldId);
-        if (newAid != null) clearRecovery(documentTabId({ kind: 'analysis', id: newAid }));
-        setDialogOpen(false);
-      } catch (e) {
-        setError(e);
+        dispatch(markSaved({ tab, aid, name }));
+        const saved = findTab(store.getState().docs, tab.uid);
+        if (saved?.dirty) moveRecovery(tab.id, saved);
+        else if (saved) clearRecovery(tab.id);
+        setDialog((current) => (current === dialog ? null : current));
+      } catch (error) {
+        setFailure({ dialog, error });
       }
     },
-    [activeTab, saveAnalysis, dispatch]
+    [dialog, store, saveAnalysis, dispatch]
   );
 
   return {
     canSave,
     requestSave,
     saveDialog: {
-      open: dialogOpen,
-      name: activeTab ? activeTab.title : '',
-      variant: activeTab ? variantKey(activeTab.game) : '',
+      open: dialog !== null,
+      name: dialogTab ? dialogTab.title : '',
+      variant: dialogTab ? variantKey(dialogTab.game) : '',
       saving,
-      error,
-      onCancel: () => setDialogOpen(false),
+      error: dialog && failure?.dialog === dialog ? failure.error : null,
+      onCancel: () => setDialog(null),
       onSave: confirmSave,
     },
     loginPrompt: {

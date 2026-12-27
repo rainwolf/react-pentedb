@@ -295,7 +295,7 @@ describe.each([
 
     test('the first save re-keys the tab: /p/... becomes /a/<aid> by replace', () => {
       const w = world('/p/1/180-199');
-      w.dispatch(markSaved({ aid: 9, name: 'Mine' }));
+      w.dispatch(markSaved({ tab: w.active, aid: 9, name: 'Mine' }));
       expect(w.activeId).toBe('a:9');
       expect(w.entries).toEqual(['/a/9']);
       expect(w.log).toEqual(['REPLACE /a/9']);

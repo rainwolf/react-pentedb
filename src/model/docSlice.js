@@ -2,11 +2,14 @@
 // board. All updates are immutable via createSlice/Immer; the tree edits delegate to the pure
 // gameTree module (which returns fresh trees — assigning them into the Immer draft is fine).
 //
-// State: { tabs: [{ id, kind:'game'|'analysis'|'scratch', title, game, gid?, aid?, tree,
+// State: { tabs: [{ id, uid, kind:'game'|'analysis'|'scratch', title, game, gid?, aid?, tree,
 //                   cursorPath, dirty }],
 //          activeTabId,
-//          seq }   // seq is an internal id counter for tabs opened without an explicit id.
-import { createSelector, createSlice } from '@reduxjs/toolkit';
+//          seq,       // counter behind the ids of tabs opened without an explicit one
+//          nextUid }
+// `id` says what a tab shows: the first save changes it, and a later tab can get the same one.
+// `uid` belongs to one document in one tab, so work that finishes later can find that tab again.
+import { createSelector, createSlice, original } from '@reduxjs/toolkit';
 import {
   createTree,
   addMove,
@@ -20,10 +23,16 @@ import {
 } from './gameTree';
 import { firstMoveMustBeCenter, centerCell, forcedOpening } from '../board/boardGeometry';
 
-const initialState = { tabs: [], activeTabId: null, seq: 1 };
+const initialState = { tabs: [], activeTabId: null, seq: 1, nextUid: 1 };
 
 function activeTab(state) {
   return state.tabs.find((t) => t.id === state.activeTabId) || null;
+}
+
+function takeUid(state) {
+  const uid = state.nextUid;
+  state.nextUid += 1;
+  return uid;
 }
 
 // True when `path` starts with every index of `prefix` (i.e. path is prefix or a descendant).
@@ -95,6 +104,7 @@ const docSlice = createSlice({
         if (p.id == null) state.seq += 1;
         const tab = {
           id,
+          uid: takeUid(state),
           kind: p.kind || 'scratch',
           title: p.title || '',
           game: p.game,
@@ -131,6 +141,7 @@ const docSlice = createSlice({
       const newId = `tab${state.seq}`;
       state.seq += 1;
       t.id = newId;
+      t.uid = takeUid(state); // another document: a save of the old one must not reach it
       t.game = game;
       t.title = 'New position';
       t.tree = createTree();
@@ -270,29 +281,23 @@ const docSlice = createSlice({
       t.dirty = true;
     },
 
-    // Mark the active tab persisted. Optional payload { aid, name } lets a first server
-    // save adopt the server id: a scratch/analysis tab with no aid yet is re-keyed to the
-    // canonical `a:<aid>` id and promoted to kind 'analysis', so the /a/:aid route loader
-    // recognizes it (activates instead of opening a duplicate) and canonicalUrl addresses
-    // it as /a/<aid>. Later saves (aid already present) just clear dirty / update the title.
-    markSaved: {
-      reducer(state, action) {
-        const t = activeTab(state);
-        if (!t) return;
-        t.dirty = false;
-        const { aid, name } = action.payload || {};
-        if (name != null) t.title = name;
-        if (aid != null && t.aid == null) {
-          t.aid = aid;
-          t.kind = 'analysis';
-          const newId = `a:${aid}`;
-          if (state.activeTabId === t.id) state.activeTabId = newId;
-          t.id = newId;
-        }
-      },
-      prepare(payload = {}) {
-        return { payload };
-      },
+    // A save completed. `tab` is the tab as it was when the save was sent; wherever the user is now,
+    // the result belongs to that tab, and to none if it was closed. Edits made since are not on the
+    // server, so they keep the tab dirty. The first save re-keys the tab to the canonical `a:<aid>`
+    // id, so the /a/:aid route finds it instead of opening a duplicate.
+    markSaved(state, action) {
+      const { tab, aid, name } = action.payload;
+      const t = state.tabs.find((x) => x.uid === tab.uid);
+      if (!t) return;
+      if (original(t).tree === tab.tree) t.dirty = false;
+      if (name != null) t.title = name;
+      if (aid != null && t.aid == null) {
+        t.aid = aid;
+        t.kind = 'analysis';
+        const newId = `a:${aid}`;
+        if (state.activeTabId === t.id) state.activeTabId = newId;
+        t.id = newId;
+      }
     },
 
     // Restore a recovery snapshot into a tab. Idempotent on tab id (unlike openTab, which
@@ -307,7 +312,7 @@ const docSlice = createSlice({
         const autoId = /^tab(\d+)$/.exec(p.id);
         if (autoId) state.seq = Math.max(state.seq, Number(autoId[1]) + 1);
         const existing = state.tabs.find((t) => t.id === p.id);
-        const target = existing || { id: p.id, gid: p.gid };
+        const target = existing || { id: p.id, uid: takeUid(state), gid: p.gid };
         target.kind = p.kind || 'scratch';
         target.title = p.title || '';
         target.game = p.game;

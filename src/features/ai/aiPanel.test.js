@@ -402,7 +402,7 @@ describe('AiPanel — leaving the position while a request runs', () => {
     const store = makeStore([180], [0], 1);
     renderWith(store, <AiPanel />);
     await clickOn('ai-play-toggle');
-    await run(() => store.dispatch(markSaved({ aid: 7 })));
+    await run(() => store.dispatch(markSaved({ tab: store.getState().docs.tabs[0], aid: 7 })));
     await run(() => replies.at(-1).resolve({ moves: [200] }));
     expect(store.getState().docs.activeTabId).toBe('a:7');
     expect(line(store)).toEqual([180, 200]);

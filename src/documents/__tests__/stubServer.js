@@ -27,7 +27,7 @@ export function stubServer() {
   const requests = [];
   vi.stubGlobal('fetch', (req) => {
     const { pathname } = new URL(req.url);
-    requests.push(pathname);
+    requests.push({ pathname, method: req.method });
     const handler = handlers.get(pathname);
     return handler ? handler() : Promise.resolve(json(notFound('No stub'), 404));
   });
@@ -44,7 +44,8 @@ export function stubServer() {
       handlers.set(path, () => answer.then(([body, status]) => json(body, status)));
       return release;
     },
-    count: (path) => requests.filter((p) => p === path).length,
+    count: (path) => requests.filter((r) => r.pathname === path).length,
+    methods: (path) => requests.filter((r) => r.pathname === path).map((r) => r.method),
   };
 }
 

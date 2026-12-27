@@ -25,6 +25,7 @@ import SaveDialog, { LoginPromptDialog } from './SaveDialog';
 import AnalysesList from './AnalysesList';
 import { ThemeModeProvider } from '../../shell/theme';
 import AppRoutes from '../../app/router';
+import './__tests__/localStorage';
 
 vi.mock('../../board/Board', () => ({ default: () => <div data-testid="board-stub" /> }));
 
@@ -56,24 +57,6 @@ import {
   useSaveAnalysisMutation,
   useDeleteAnalysisMutation,
 } from '../../app/api';
-
-// jsdom under this vitest config ships without a Storage implementation; recovery is a
-// real browser feature, so install a minimal Map-backed localStorage for the test env.
-// (The app code itself guards for a missing Storage, so production/other tests are fine.)
-(function installLocalStorage() {
-  if (typeof window !== 'undefined' && window.localStorage) return;
-  const map = new Map();
-  const storage = {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => { map.set(k, String(v)); },
-    removeItem: (k) => { map.delete(k); },
-    clear: () => { map.clear(); },
-    key: (i) => (Array.from(map.keys())[i] ?? null),
-    get length() { return map.size; },
-  };
-  Object.defineProperty(window, 'localStorage', { value: storage, configurable: true });
-  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
-})();
 
 const theme = createTheme();
 const reducer = (s, a) => docsReducer(s, a);
@@ -130,7 +113,7 @@ describe('docSlice markSaved — save lifecycle', () => {
     s = reducer(s, openTab({ id: 'tab1', kind: 'scratch', title: 'New', game: 1 }));
     s = reducer(s, applyMove(112));
     expect(active(s).dirty).toBe(true);
-    s = reducer(s, markSaved({ aid: 42, name: 'My line' }));
+    s = reducer(s, markSaved({ tab: active(s), aid: 42, name: 'My line' }));
     const t = active(s);
     expect(t.id).toBe('a:42');
     expect(t.aid).toBe(42);
@@ -145,19 +128,11 @@ describe('docSlice markSaved — save lifecycle', () => {
     s = reducer(s, openTab({ id: 'a:42', kind: 'analysis', title: 'My line', game: 1, aid: 42, tree: treeWith([112]) }));
     s = reducer(s, applyMove(113));
     expect(active(s).dirty).toBe(true);
-    s = reducer(s, markSaved({ aid: 42, name: 'My line' }));
+    s = reducer(s, markSaved({ tab: active(s), aid: 42, name: 'My line' }));
     const t = active(s);
     expect(t.id).toBe('a:42');
     expect(t.aid).toBe(42);
     expect(t.dirty).toBe(false);
-  });
-
-  test('markSaved() with no payload still clears dirty (back-compat)', () => {
-    let s = init();
-    s = reducer(s, openTab({ id: 'g', kind: 'game', title: 'G', game: 1 }));
-    s = reducer(s, applyMove(180));
-    s = reducer(s, markSaved());
-    expect(active(s).dirty).toBe(false);
   });
 });
 

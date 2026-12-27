@@ -79,7 +79,7 @@ describe.each(['board disc', 'list row'])('clicking a candidate %s', (name) => {
     const { store, controls } = await renderCandidates();
     await settleDebounce();
     act(() => {
-      store.dispatch(markSaved({ aid: 7 })); // re-keys the tab to a:7
+      store.dispatch(markSaved({ tab: store.getState().docs.tabs[0], aid: 7 })); // re-keys the tab to a:7
     });
     await settleDebounce();
     expect(server.count(STATS_PATH)).toBe(1);
