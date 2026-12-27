@@ -7,9 +7,10 @@
 // Every item from the doc's Ambiguities §9 that this file touches is resolved inline with a
 // comment citing the choice made (see §9.1, §9.2, §9.4, §9.7 below).
 
-import { cellToAlpha, alphaToCell } from './coords';
+import { moveToText, textToMove } from './coords';
 
 const CRLF = '\r\n'; // shared line separator (formats.md §0)
+const PASS = ''; // B[] / W[]: the standard SGF pass
 
 // ---------------------------------------------------------------------------------------------
 // Variant name / colour tables (formats.md §2). Exported for reuse by the PGN codec.
@@ -128,7 +129,7 @@ export class SgfError extends Error {
 
 function moveProps(node, depth, game) {
   const color = getColor(depth, game) === 1 ? 'B' : 'W';
-  let out = `${color}[${cellToAlpha(node.m)}]`;
+  let out = `${color}[${moveToText(node.m, game, PASS)}]`;
   if (node.c) out += `C[${esc(node.c)}]`;
   const glyph = node.tags && node.tags.length ? node.tags[0] : undefined;
   if (glyph && tagForGlyph(glyph)) out += tagForGlyph(glyph);
@@ -308,11 +309,11 @@ function hasMove(props) {
 }
 
 // Convert a node's props into a wire node {m, tags?, c?, kids?}, collecting warnings.
-function wireNodeFromProps(props, warnings) {
+function wireNodeFromProps(props, game, warnings) {
   const mv = props.find((p) => p.name === 'B' || p.name === 'W');
   let cell;
   try {
-    cell = alphaToCell(mv.value);
+    cell = textToMove(mv.value, game, PASS);
   } catch (e) {
     throw new SgfError({ line: mv.line, message: `invalid coordinate ${JSON.stringify(mv.value)}` });
   }
@@ -365,7 +366,7 @@ export function parseSgf(text) {
     let cur = parent;
     for (const nodeProps of tree.nodes) {
       if (hasMove(nodeProps)) {
-        const child = wireNodeFromProps(nodeProps, warnings);
+        const child = wireNodeFromProps(nodeProps, gameId, warnings);
         cur.kids.push(child);
         cur = child;
       } else {

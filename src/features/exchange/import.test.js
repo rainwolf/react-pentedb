@@ -261,7 +261,7 @@ describe('parseImportText — preview rows', () => {
   });
 });
 
-describe('parseImportText — variants', () => {
+describe('parseImportText — variants and passes', () => {
   const analysisSgf = (game, tree) => exportAnalysisSgf({ name: 'Study', game, tree });
   const line = (...cells) => cells.reduceRight((kids, m) => [{ m, ...(kids && { kids }) }], undefined);
 
@@ -280,6 +280,22 @@ describe('parseImportText — variants', () => {
   test('an SGF of a game the workbench does not have is refused', () => {
     const [row] = parseImportText('go.sgf', '(;GM[1] DBNM[x](;B[K10]))');
     expect(row.status).toEqual({ ok: false, reason: 'Unknown or unsupported variant' });
+  });
+
+  test('a line with a pass is valid in Go and Renju, not in Pente', () => {
+    expect(parseImportText('g.pgn', exportGamePgn({ game: 21 }, [40, 81, 81]))[0]).toMatchObject({
+      moves: [40, 81, 81], status: { ok: true },
+    });
+    expect(parseImportText('r.pgn', exportGamePgn({ game: 31 }, [112, 225]))[0].status).toEqual({ ok: true });
+    expect(parseImportText('p.pgn', '[Game "Pente"]\n\n1. K10 pass')[0].status.ok).toBe(false);
+  });
+
+  test('a pass in a side variation is checked too', () => {
+    const branch = (pass) => ({ root: { m: null, kids: [{ m: centerCell(1), kids: [{ m: 1 }, { m: pass }] }] } });
+    expect(parseImportText('g.sgf', analysisSgf(19, branch(361)))[0].status).toEqual({ ok: true });
+    expect(parseImportText('p.sgf', analysisSgf(1, branch(361)))[0].status).toEqual({
+      ok: false, reason: 'A variation has a move off the board',
+    });
   });
 });
 

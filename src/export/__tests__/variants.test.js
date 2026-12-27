@@ -56,3 +56,31 @@ describe('variant names and ids', () => {
     expect(parseSgf(`(;GM[${gm}] DBNM[x](;B[K10]))`).gameId).toBeUndefined();
   });
 });
+
+describe('a pass', () => {
+  // [game, the pass of its board, the last cell of its board]
+  const BOARDS = [[19, 361, 360], [23, 169, 168], [21, 81, 80], [31, 225, 224]];
+
+  test.each(BOARDS)('game %i: SGF writes the empty value and reads it back as %i', (game, pass, last) => {
+    const moves = [40, pass, last, pass];
+    const sgf = exportGameSgf({ game }, moves);
+    expect(sgf).toContain(';W[]');
+    expect(parseSgf(sgf).moves).toEqual(moves);
+
+    const wire = { v: 1, root: { m: null, kids: [{ m: pass, c: 'why', kids: [{ m: last }, { m: pass }] }] } };
+    const analysis = exportAnalysisSgf({ name: 'x', game, tree: wire });
+    expect(analysis).toContain(';B[]C[why]');
+    expect(parseSgf(analysis).tree).toEqual(wire);
+  });
+
+  test.each(BOARDS)('game %i: PGN writes "pass" and reads it back as %i', (game, pass, last) => {
+    const moves = [40, pass, last, pass];
+    const pgn = exportGamePgn({ game }, moves);
+    expect(pgn).toMatch(/1\. \S+ pass 2\. \S+ pass$/);
+    expect(parsePgn(pgn)[0].moves).toEqual(moves);
+  });
+
+  test('a smaller board keeps SZ[19] and 19-wide coordinates', () => {
+    expect(exportGameSgf({ game: 21 }, [40])).toMatch(/GM\[121\] SZ\[19\][^]*;B\[C17\]/);
+  });
+});

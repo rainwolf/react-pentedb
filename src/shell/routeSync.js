@@ -30,7 +30,7 @@ const INVALID = { type: 'invalid' };
 
 // A cell of the game's board, or a pass (gridSize squared) in the variants that have one: elsewhere
 // the board cannot draw it.
-function isPlayable(game, cell) {
+export function isPlayable(game, cell) {
   const pass = gridSizeForGame(game) ** 2;
   return cell < pass || (cell === pass && ['go', 'renju'].includes(variantKey(game)));
 }

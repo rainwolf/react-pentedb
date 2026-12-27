@@ -268,6 +268,29 @@ describe('ExportMenu — game tab', () => {
   });
 });
 
+describe('ExportMenu — an export that fails', () => {
+  const open = (item) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: item }));
+  };
+  const scratch = (moves) =>
+    makeStore({ id: 's', kind: 'scratch', title: 'S', game: 19, tree: treeFromLine(moves).tree, cursorPath: [] });
+
+  test.each(['SGF (analysis tree)', 'SGF (game)', 'PGN'])('%s shows a message and downloads nothing', async (item) => {
+    renderWith(scratch([180, 999]), <ExportMenu />);
+    open(item);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/could not export/i);
+    expect(capturedBlob).toBeNull();
+  });
+
+  test('a line with a pass downloads', async () => {
+    renderWith(scratch([180, 361]), <ExportMenu />);
+    open('PGN');
+    expect(parsePgn(await capturedBlob.text())[0].moves).toEqual([180, 361]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
 describe('ExportMenu — no active tab', () => {
   test('renders nothing', () => {
     const store = configureStore({ reducer: { docs: docsReducer } });

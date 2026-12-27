@@ -35,7 +35,8 @@ import { parseSgf } from '../../export/sgf';
 import { parsePgn } from '../../export/pgn';
 import { recordToServer } from '../../export/gameRecord';
 import { createTree, addMove, mainline, fromWire, toWire } from '../../model/gameTree';
-import { gridSizeForGame, variantKey, centerCell, firstMoveMustBeCenter } from '../../board/boardGeometry';
+import { variantKey, centerCell, firstMoveMustBeCenter } from '../../board/boardGeometry';
+import { isPlayable } from '../../shell/routeSync';
 import { useImportGamesMutation, useSaveAnalysisMutation } from '../../app/api';
 
 // ------------------------------------------------------------------------------------------
@@ -55,16 +56,14 @@ export function chunk(arr, size) {
 // backend's firstMoveCanBeOffCenter); re-exported for existing importers.
 export { centerCell, firstMoveMustBeCenter };
 
-// Advisory pre-validation of a linear move line: non-empty, in-range, centre opener when the
+// Advisory pre-validation of a linear move line: non-empty, playable cells, centre opener when the
 // variant requires it. Returns { ok, reason? }.
 export function validateMoves(gameId, moves) {
   if (!Number.isInteger(gameId)) return { ok: false, reason: 'Unknown or unsupported variant' };
   if (!Array.isArray(moves) || moves.length === 0) return { ok: false, reason: 'No moves to import' };
-  const n = gridSizeForGame(gameId);
-  const cap = n * n;
   for (let i = 0; i < moves.length; i++) {
     const m = moves[i];
-    if (!Number.isInteger(m) || m < 0 || m >= cap) return { ok: false, reason: `Move ${i + 1} is off the board` };
+    if (!Number.isInteger(m) || m < 0 || !isPlayable(gameId, m)) return { ok: false, reason: `Move ${i + 1} is off the board` };
   }
   if (firstMoveMustBeCenter(gameId) && moves[0] !== centerCell(gameId)) {
     return { ok: false, reason: 'First move must be the board centre' };
@@ -140,12 +139,21 @@ function playersLabel(header) {
   return `${p1 || '?'} vs ${p2 || '?'}`;
 }
 
+// validateMoves for a whole analysis: the board has to draw its side variations too.
+function validateAnalysis(gameId, tree) {
+  const status = validateMoves(gameId, mainline(tree));
+  const playable = (node) => node.kids.every((kid) => isPlayable(gameId, kid.m) && playable(kid));
+  if (status.ok && !playable(tree.root)) return { ok: false, reason: 'A variation has a move off the board' };
+  return status;
+}
+
 function rowFromRecord(fileName, rec, i) {
   const id = `${fileName}#${i}`;
   if (rec.kind === 'analysis') {
-    const moves = mainline(fromWire(rec.tree));
+    const tree = fromWire(rec.tree);
+    const moves = mainline(tree);
     const gameId = rec.gameId;
-    const status = validateMoves(gameId, moves);
+    const status = validateAnalysis(gameId, tree);
     return {
       id,
       fileName,

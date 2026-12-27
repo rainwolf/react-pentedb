@@ -16,6 +16,8 @@ import { useSelector } from 'react-redux';
 import Button from '@mui/material/Button';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
+import Snackbar from '@mui/material/Snackbar';
+import Alert from '@mui/material/Alert';
 
 import { mainline } from '../../model/gameTree';
 import { exportAnalysisSgf, exportGameSgf } from '../../export/sgf';
@@ -63,6 +65,7 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
   // Only games have a header; an analysis exports from its tab, so don't load it here.
   const { response } = useDocument(isGame ? documentRefOfTab(activeTab) : null);
   const [anchorEl, setAnchorEl] = useState(null);
+  const [failure, setFailure] = useState(null);
 
   if (!activeTab) return null;
 
@@ -79,18 +82,22 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
   // playDate is ISO UTC, so its first ten characters are the date the record carries.
   const dateStr = fetchedHeader?.playDate?.slice(0, 10) || todayIso();
 
-  const runExport = (ext, content) => {
-    downloadText(exportFilename(filenameBase, dateStr, ext), content);
+  const runExport = (ext, buildContent) => {
     close();
+    try {
+      downloadText(exportFilename(filenameBase, dateStr, ext), buildContent());
+      setFailure(null);
+    } catch (e) {
+      setFailure(`Could not export: ${e.message}`);
+    }
   };
 
   const handleAnalysisSgf = () =>
-    runExport(
-      'sgf',
+    runExport('sgf', () =>
       exportAnalysisSgf({ name: activeTab.title, game: activeTab.game, tree: activeTab.tree })
     );
-  const handleGameSgf = () => runExport('sgf', exportGameSgf(record, mainline(activeTab.tree)));
-  const handlePgn = () => runExport('pgn', exportGamePgn(record, mainline(activeTab.tree)));
+  const handleGameSgf = () => runExport('sgf', () => exportGameSgf(record, mainline(activeTab.tree)));
+  const handlePgn = () => runExport('pgn', () => exportGamePgn(record, mainline(activeTab.tree)));
 
   return (
     <>
@@ -106,6 +113,13 @@ export default function ExportMenu({ label = 'Export', size } = {}) {
           PGN
         </MenuItem>
       </Menu>
+      {failure && (
+        <Snackbar open>
+          <Alert severity="error" onClose={() => setFailure(null)}>
+            {failure}
+          </Alert>
+        </Snackbar>
+      )}
     </>
   );
 }
