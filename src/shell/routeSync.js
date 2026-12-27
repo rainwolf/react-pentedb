@@ -37,8 +37,8 @@ export function isPlayable(game, cell) {
 
 function parsePosition(gameSegment, movesSegment) {
   const game = Number(gameSegment);
-  if (!Number.isInteger(game) || game <= 0) return INVALID;
-  if (!movesSegment) return isKnownGame(game) ? { type: 'position', game, cells: [] } : INVALID;
+  if (!Number.isInteger(game) || !isKnownGame(game)) return INVALID;
+  if (!movesSegment) return { type: 'position', game, cells: [] };
   const cells = movesSegment.split('-');
   const valid = cells.every((cell) => /^\d+$/.test(cell) && isPlayable(game, Number(cell)));
   return valid ? { type: 'position', game, cells: cells.map(Number) } : INVALID;
